@@ -7,6 +7,8 @@ const { validatePassword, SALT_ROUNDS } = require('../utils/passwordPolicy');
 
 const soloAdmin = [auth, roles('administrador')];
 
+const ROLES_VALIDOS = ['administrador', 'operador', 'administracion'];
+
 // GET /api/usuarios
 router.get('/', ...soloAdmin, async (req, res) => {
   try {
@@ -41,8 +43,8 @@ router.post('/', ...soloAdmin, async (req, res) => {
   if (!nombre || !email || !password || !rol) {
     return res.status(400).json({ error: 'nombre, email, password y rol son requeridos' });
   }
-  if (!['administrador', 'operador'].includes(rol)) {
-    return res.status(400).json({ error: 'rol debe ser administrador u operador' });
+  if (!ROLES_VALIDOS.includes(rol)) {
+    return res.status(400).json({ error: 'rol debe ser administrador, operador o administracion' });
   }
   const { valid, errors: passwordErrors } = validatePassword(password);
   if (!valid) {
@@ -73,8 +75,8 @@ router.put('/:id', ...soloAdmin, async (req, res) => {
   if (!nombre || !email || !rol) {
     return res.status(400).json({ error: 'nombre, email y rol son requeridos' });
   }
-  if (!['administrador', 'operador'].includes(rol)) {
-    return res.status(400).json({ error: 'rol debe ser administrador u operador' });
+  if (!ROLES_VALIDOS.includes(rol)) {
+    return res.status(400).json({ error: 'rol debe ser administrador, operador o administracion' });
   }
   try {
     const { rows } = await pool.query(

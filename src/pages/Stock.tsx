@@ -1,6 +1,6 @@
 import { Package, AlertTriangle, AlertCircle, Search, XCircle, PlusCircle } from "lucide-react";
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +10,7 @@ import { AppLayout } from "@/components/AppLayout";
 import { api, calcEstado } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useSocket } from "@/hooks/useSocket";
+import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -256,7 +257,27 @@ function RegistrarMovimientoDialog({ open, onOpenChange, items }: RegistrarMovim
   );
 }
 
+// ── Guard ─────────────────────────────────────────────────────────────────────
+
+const ROLES_PERMITIDOS = ["administrador", "operador"];
+
 const Stock = () => {
+  const { user, loading } = useAuth();
+  const navigate = useNavigate();
+  const permitido = !!user && ROLES_PERMITIDOS.includes(user.rol);
+
+  useEffect(() => {
+    if (!loading && user && !permitido) {
+      toast.error("No tenés permiso para acceder a Stock");
+      navigate("/", { replace: true });
+    }
+  }, [user, loading, permitido, navigate]);
+
+  if (loading || !permitido) return null;
+  return <StockContent />;
+};
+
+function StockContent() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
@@ -431,6 +452,6 @@ const Stock = () => {
       />
     </AppLayout>
   );
-};
+}
 
 export default Stock;

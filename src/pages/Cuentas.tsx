@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlusCircle, XCircle, TrendingUp, TrendingDown, X } from "lucide-react";
 import { toast } from "sonner";
@@ -179,7 +180,7 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: Cu
                 </span>
               </TooltipTrigger>
               <TooltipContent>
-                Solo administradores pueden registrar movimientos
+                No tenés permiso para registrar movimientos
               </TooltipContent>
             </Tooltip>
           )}
@@ -361,9 +362,29 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: Cu
   );
 }
 
+// ── Guard ─────────────────────────────────────────────────────────────────────
+
+const ROLES_PERMITIDOS = ["administrador", "administracion"];
+
 const Cuentas = () => {
+  const { user, loading } = useAuth();
+  const navigate = useNavigate();
+  const permitido = !!user && ROLES_PERMITIDOS.includes(user.rol);
+
+  useEffect(() => {
+    if (!loading && user && !permitido) {
+      toast.error("No tenés permiso para acceder a Cuentas corrientes");
+      navigate("/", { replace: true });
+    }
+  }, [user, loading, permitido, navigate]);
+
+  if (loading || !permitido) return null;
+  return <CuentasContent />;
+};
+
+function CuentasContent() {
   const { user } = useAuth();
-  const puedeRegistrar = user?.rol === "administrador";
+  const puedeRegistrar = user?.rol === "administrador" || user?.rol === "administracion";
 
   const { data: cuentasClientes = [], isLoading: loadCli, isError: errCli } = useQuery({
     queryKey: ["cuentas-clientes"],
@@ -412,6 +433,6 @@ const Cuentas = () => {
       </div>
     </AppLayout>
   );
-};
+}
 
 export default Cuentas;

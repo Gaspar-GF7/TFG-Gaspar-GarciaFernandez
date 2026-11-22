@@ -12,9 +12,15 @@ async function migrate() {
         nombre        VARCHAR(100) NOT NULL,
         email         VARCHAR(150) UNIQUE NOT NULL,
         password_hash VARCHAR(255) NOT NULL,
-        rol           VARCHAR(20)  NOT NULL CHECK (rol IN ('administrador', 'operador')),
+        rol           VARCHAR(20)  NOT NULL CHECK (rol IN ('administrador', 'operador', 'administracion')),
         activo        BOOLEAN DEFAULT true
       );
+    `);
+    // La tabla puede existir de una corrida anterior con el constraint viejo
+    await client.query(`ALTER TABLE usuario DROP CONSTRAINT IF EXISTS usuario_rol_check;`);
+    await client.query(`
+      ALTER TABLE usuario ADD CONSTRAINT usuario_rol_check
+        CHECK (rol IN ('administrador', 'operador', 'administracion'));
     `);
     console.log('✓ usuario');
 

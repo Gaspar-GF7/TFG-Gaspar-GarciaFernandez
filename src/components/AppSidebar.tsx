@@ -2,14 +2,17 @@ import { BarChart3, Package, ShoppingCart, FileText, Users, TrendingUp, LogOut }
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
+import type { User } from "@/lib/api";
 import { toast } from "sonner";
 
-const navItems = [
-  { icon: BarChart3,    label: "Dashboard", path: "/",         adminOnly: false },
-  { icon: Package,      label: "Stock",     path: "/stock",    adminOnly: false },
-  { icon: ShoppingCart, label: "Ventas",    path: "/ventas",   adminOnly: false },
-  { icon: Users,        label: "Cuentas",   path: "/cuentas",  adminOnly: false },
-  { icon: FileText,     label: "Reportes",  path: "/reportes", adminOnly: true  },
+type Rol = User["rol"];
+
+const navItems: { icon: typeof BarChart3; label: string; path: string; roles: Rol[] }[] = [
+  { icon: BarChart3,    label: "Dashboard", path: "/",         roles: ["administrador", "operador", "administracion"] },
+  { icon: Package,      label: "Stock",     path: "/stock",    roles: ["administrador", "operador"] },
+  { icon: ShoppingCart, label: "Ventas",    path: "/ventas",   roles: ["administrador", "operador", "administracion"] },
+  { icon: Users,        label: "Cuentas",   path: "/cuentas",  roles: ["administrador", "administracion"] },
+  { icon: FileText,     label: "Reportes",  path: "/reportes", roles: ["administrador"] },
 ];
 
 export const AppSidebar = () => {
@@ -43,7 +46,7 @@ export const AppSidebar = () => {
       </div>
 
       <nav className="flex-1 px-3 py-4 space-y-1">
-        {navItems.filter((item) => !item.adminOnly || user?.rol === 'administrador').map((item) => {
+        {navItems.filter((item) => user && item.roles.includes(user.rol)).map((item) => {
           const isActive = location.pathname === item.path;
           return (
             <Link

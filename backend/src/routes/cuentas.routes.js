@@ -4,8 +4,8 @@ const auth      = require('../middleware/auth');
 const roles     = require('../middleware/roles');
 const { getIo } = require('../socket');
 
-const todosRoles = [auth, roles('administrador', 'operador')];
-const soloAdmin  = [auth, roles('administrador')];
+const todosRoles           = [auth, roles('administrador', 'operador', 'administracion')];
+const adminYAdministracion = [auth, roles('administrador', 'administracion')];
 
 // ── CUENTAS CORRIENTES DE CLIENTES ────────────────────────────────────────────
 
@@ -47,8 +47,8 @@ router.get('/clientes/:clienteId', ...todosRoles, async (req, res) => {
   }
 });
 
-// POST /api/cuentas/clientes  (admin)
-router.post('/clientes', ...soloAdmin, async (req, res) => {
+// POST /api/cuentas/clientes  (administrador y administracion)
+router.post('/clientes', ...adminYAdministracion, async (req, res) => {
   const { cliente_id, tipo, monto, vencimiento, observacion } = req.body;
   if (!cliente_id || !tipo || !monto) {
     return res.status(400).json({ error: 'cliente_id, tipo y monto son requeridos' });
@@ -147,8 +147,8 @@ router.get('/proveedores/:proveedorId', ...todosRoles, async (req, res) => {
   }
 });
 
-// POST /api/cuentas/proveedores  (admin)
-router.post('/proveedores', ...soloAdmin, async (req, res) => {
+// POST /api/cuentas/proveedores  (administrador y administracion)
+router.post('/proveedores', ...adminYAdministracion, async (req, res) => {
   const { proveedor_id, tipo, monto, vencimiento, observacion } = req.body;
   if (!proveedor_id || !tipo || !monto) {
     return res.status(400).json({ error: 'proveedor_id, tipo y monto son requeridos' });

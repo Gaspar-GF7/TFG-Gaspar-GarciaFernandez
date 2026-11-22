@@ -3,7 +3,7 @@ const pool   = require('../config/db');
 const auth   = require('../middleware/auth');
 const roles  = require('../middleware/roles');
 
-const todosRoles = [auth, roles('administrador', 'operador')];
+const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 const soloAdmin  = [auth, roles('administrador')];
 
 // GET /api/inventario  (filtros opcionales: ?categoria=&search=&bajo_stock=1)

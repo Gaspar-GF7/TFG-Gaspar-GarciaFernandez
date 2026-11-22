@@ -25,6 +25,7 @@ async function seed() {
     // mayúscula, minúscula, número y carácter especial)
     const adminHash = await bcrypt.hash('Seminario2026!', SALT_ROUNDS);
     const operHash  = await bcrypt.hash('Seminario2026!', SALT_ROUNDS);
+    const admcnHash = await bcrypt.hash('Seminario2026!', SALT_ROUNDS);
 
     const { rows: [admin] } = await client.query(
       `INSERT INTO usuario (nombre, email, password_hash, rol)
@@ -35,6 +36,11 @@ async function seed() {
       `INSERT INTO usuario (nombre, email, password_hash, rol)
        VALUES ($1, $2, $3, $4) RETURNING id`,
       ['Juan Operador', 'operador@crunchsnacks.com.ar', operHash, 'operador']
+    );
+    await client.query(
+      `INSERT INTO usuario (nombre, email, password_hash, rol)
+       VALUES ($1, $2, $3, $4)`,
+      ['Ana Administración', 'administracion@crunchsnacks.com.ar', admcnHash, 'administracion']
     );
     const adminId = admin.id;
     const operId  = oper.id;
@@ -190,6 +196,7 @@ async function seed() {
     console.log('\nCredenciales de acceso:');
     console.log('  administrador → admin@crunchsnacks.com.ar    / Seminario2026!');
     console.log('  operador      → operador@crunchsnacks.com.ar / Seminario2026!');
+    console.log('  administracion → administracion@crunchsnacks.com.ar / Seminario2026!');
   } finally {
     client.release();
     await pool.end();

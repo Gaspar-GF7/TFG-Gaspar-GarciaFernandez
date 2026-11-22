@@ -4,7 +4,7 @@ const auth      = require('../middleware/auth');
 const roles     = require('../middleware/roles');
 const { getIo } = require('../socket');
 
-const todosRoles = [auth, roles('administrador', 'operador')];
+const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 
 // GET /api/ventas  (?cliente_id=&desde=&hasta=)
 router.get('/', ...todosRoles, async (req, res) => {
@@ -90,7 +90,7 @@ router.get('/:id', ...todosRoles, async (req, res) => {
   }
 });
 
-// POST /api/ventas  (ambos roles)
+// POST /api/ventas  (todos los roles)
 // Body: { cliente_id, items: [{item_id, cantidad, precio_unitario}] }
 router.post('/', ...todosRoles, async (req, res) => {
   const { cliente_id, items } = req.body;
