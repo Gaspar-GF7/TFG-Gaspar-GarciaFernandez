@@ -166,7 +166,12 @@ const Dashboard = () => {
             Array.from({ length: 4 }).map((_, i) => <KpiSkeleton key={i} />)
           ) : (
             <>
-              <KpiCard title="Ventas Hoy" value={formatCurrency(ventasHoy)} icon={DollarSign} />
+              <KpiCard
+                title="Ventas Hoy"
+                value={formatCurrency(ventasHoy)}
+                icon={DollarSign}
+                onClick={() => navigate('/ventas')}
+              />
               <KpiCard
                 title="Ingresos del Mes"
                 value={formatCurrency(ventasMes)}
