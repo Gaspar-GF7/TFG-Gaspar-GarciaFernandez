@@ -78,6 +78,9 @@ router.post('/', ...todosRoles, async (req, res) => {
   if (Number(cantidad) <= 0) {
     return res.status(400).json({ error: 'cantidad debe ser mayor a 0' });
   }
+  if (fecha && !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    return res.status(400).json({ error: 'fecha debe tener formato AAAA-MM-DD' });
+  }
 
   const client = await pool.connect();
   try {
@@ -109,9 +112,19 @@ router.post('/', ...todosRoles, async (req, res) => {
       [nuevoStock, item_id]
     );
 
+    // La columna guarda hora UTC. La fecha del formulario es un día argentino (sin hora):
+    // si es hoy se usa el momento actual; si es otro día, las 00:00 de Argentina
+    // expresadas en UTC (03:00). Así no aparece como "el día anterior a las 21 h".
     const { rows } = await client.query(
       `INSERT INTO movimiento_stock (item_id, usuario_id, tipo, cantidad, fecha, observacion)
-       VALUES ($1, $2, $3, $4, COALESCE($5, now()), $6)
+       VALUES ($1, $2, $3, $4,
+         CASE
+           WHEN $5::date IS NULL
+             OR $5::date = (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+           THEN now() AT TIME ZONE 'UTC'
+           ELSE ($5::date::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires') AT TIME ZONE 'UTC'
+         END,
+         $6)
        RETURNING *`,
       [item_id, req.user.id, tipo, cant, fecha || null, observacion ?? null]
     );

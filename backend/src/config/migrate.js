@@ -35,6 +35,11 @@ async function migrate() {
         punto_reorden  DECIMAL(12,2) DEFAULT 0
       );
     `);
+    // Precio de lista de venta (solo productos terminados; NULL en insumos).
+    // Se usa para advertir cuando el precio cargado en una venta se aleja mucho.
+    await client.query(`
+      ALTER TABLE item_inventario ADD COLUMN IF NOT EXISTS precio_lista DECIMAL(12,2);
+    `);
     console.log('✓ item_inventario');
 
     await client.query(`

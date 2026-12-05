@@ -23,6 +23,7 @@ app.use('/api/clientes',    require('./routes/clientes.routes'));
 app.use('/api/proveedores', require('./routes/proveedores.routes'));
 app.use('/api/cuentas',     require('./routes/cuentas.routes'));
 app.use('/api/ventas',      require('./routes/ventas.routes'));
+app.use('/api/dashboard',   require('./routes/dashboard.routes'));
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });

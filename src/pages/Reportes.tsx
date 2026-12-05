@@ -4,12 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import {
   AlertTriangle, TrendingUp, RotateCcw, Users, XCircle, Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AppLayout } from "@/components/AppLayout";
 import { api, calcEstado, type DetalleVenta, type CuentaMovimiento, type ItemInventario } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -34,10 +36,100 @@ function fmtFechaExcel(dateStr: string | null | undefined): string {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
+/** Fecha (timestamp ISO) → 'YYYY-MM-DD' del día en Argentina, para comparar con los <input type="date"> */
+const diaArgentina = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+
+const TOPE_POR_DEFECTO = 20;
+
+// ── Filtro de historial (cantidad + desde/hasta) ──────────────────────────────
+// Lo usan las pestañas Ventas y Cuentas. Cada pestaña tiene su propio estado.
+
+function useFiltroHistorial() {
+  const [cantidad, setCantidad] = useState(String(TOPE_POR_DEFECTO));
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+
+  const rangoInvalido = desde !== "" && hasta !== "" && desde > hasta;
+  // Si el campo queda vacío o con algo inválido, se usa el tope por defecto
+  const limite = Math.max(1, Math.floor(Number(cantidad)) || TOPE_POR_DEFECTO);
+
+  /** ¿La fecha (ISO) cae dentro del rango elegido? Compara días argentinos. */
+  const enRango = (iso: string) => {
+    if (rangoInvalido) return false;
+    const dia = diaArgentina(iso);
+    return (!desde || dia >= desde) && (!hasta || dia <= hasta);
+  };
+
+  return {
+    cantidad, setCantidad, desde, setDesde, hasta, setHasta,
+    rangoInvalido, limite, enRango,
+    hayRango: desde !== "" || hasta !== "",
+    modificado: desde !== "" || hasta !== "" || cantidad !== String(TOPE_POR_DEFECTO),
+    limpiar: () => { setCantidad(String(TOPE_POR_DEFECTO)); setDesde(""); setHasta(""); },
+  };
+}
+
+function FiltroHistorial({ filtro, id, unidad, mostrados, total }: {
+  filtro: ReturnType<typeof useFiltroHistorial>;
+  id: string;                               // prefijo para los id de los inputs
+  unidad: { singular: string; plural: string };
+  mostrados: number;
+  total: number;                            // total dentro del rango (antes del tope)
+}) {
+  return (
+    <div className="flex flex-wrap items-end gap-4 border-b px-4 py-3">
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-cantidad`} className="text-xs text-muted-foreground">Ver últimas</Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id={`${id}-cantidad`}
+            type="number"
+            min={1}
+            step={1}
+            value={filtro.cantidad}
+            onChange={(e) => filtro.setCantidad(e.target.value)}
+            className="h-9 w-20"
+          />
+          <span className="text-sm text-muted-foreground">{unidad.plural}</span>
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-desde`} className="text-xs text-muted-foreground">Desde</Label>
+        <Input id={`${id}-desde`} type="date" value={filtro.desde} max={filtro.hasta || undefined}
+          onChange={(e) => filtro.setDesde(e.target.value)} className="h-9 w-40" />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-hasta`} className="text-xs text-muted-foreground">Hasta</Label>
+        <Input id={`${id}-hasta`} type="date" value={filtro.hasta} min={filtro.desde || undefined}
+          onChange={(e) => filtro.setHasta(e.target.value)} className="h-9 w-40" />
+      </div>
+      {filtro.modificado && (
+        <Button variant="ghost" size="sm" onClick={filtro.limpiar}>Limpiar filtros</Button>
+      )}
+      <p className="ml-auto text-sm text-muted-foreground">
+        {filtro.rangoInvalido
+          ? <span className="text-destructive">"Desde" no puede ser posterior a "Hasta"</span>
+          : `Mostrando ${mostrados} de ${total} ${total === 1 ? unidad.singular : unidad.plural}${filtro.hayRango ? " del rango" : ""}`}
+      </p>
+    </div>
+  );
+}
+
+const MESES_CORTOS =["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** '2026-11' → 'nov 26' (sin pasar por Date, para no depender de la zona horaria) */
+function etiquetaMes(yyyyMm: string): string {
+  const [anio, mes] = yyyyMm.split("-");
+  return `${MESES_CORTOS[Number(mes) - 1]} ${anio.slice(2)}`;
+}
+
 // ── MetricCard ────────────────────────────────────────────────────────────────
 
-function MetricCard({ title, value, sub, icon: Icon, variant = "default" }: {
+function MetricCard({ title, value, sub, sub2, icon: Icon, variant = "default" }: {
   title: string; value: string; sub?: string;
+  /** Segunda línea opcional debajo de "sub" */
+  sub2?: string;
   icon: React.ElementType; variant?: "default" | "warning" | "destructive" | "success";
 }) {
   const color = {
@@ -53,6 +145,7 @@ function MetricCard({ title, value, sub, icon: Icon, variant = "default" }: {
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
           <p className="mt-2 text-3xl font-display font-bold text-card-foreground">{value}</p>
           {sub && <p className="mt-1 text-sm text-muted-foreground">{sub}</p>}
+          {sub2 && <p className="text-sm text-muted-foreground">{sub2}</p>}
         </div>
         <div className={cn("rounded-lg p-3", color)}><Icon className="h-5 w-5" /></div>
       </div>
@@ -113,7 +206,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 function VentasTable({ detalles, isLoading }: { detalles: DetalleVenta[]; isLoading: boolean }) {
   if (isLoading) return <TableSkeleton cols={6} />;
-  if (!detalles.length) return <p className="text-sm text-muted-foreground text-center py-10">Sin ventas registradas</p>;
+  if (!detalles.length) return <p className="text-sm text-muted-foreground text-center py-10">Sin ventas para mostrar</p>;
   return (
     <table className="w-full text-sm">
       <thead className="border-b bg-muted/50">
@@ -189,15 +282,11 @@ function StockTable({ inventario, isLoading }: { inventario: ItemInventario[]; i
   );
 }
 
-function CuentasTable({
-  clientes, proveedores, isLoading,
-}: { clientes: CuentaMovimiento[]; proveedores: CuentaMovimiento[]; isLoading: boolean }) {
+type MovimientoCuentaReporte = CuentaMovimiento & { _entidad: "Cliente" | "Proveedor" };
+
+function CuentasTable({ movimientos: todas, isLoading }: { movimientos: MovimientoCuentaReporte[]; isLoading: boolean }) {
   if (isLoading) return <TableSkeleton cols={7} />;
-  const todas = [
-    ...clientes.map(c => ({ ...c, _entidad: "Cliente" as const })),
-    ...proveedores.map(c => ({ ...c, _entidad: "Proveedor" as const })),
-  ];
-  if (!todas.length) return <p className="text-sm text-muted-foreground text-center py-10">Sin movimientos de cuenta</p>;
+  if (!todas.length) return <p className="text-sm text-muted-foreground text-center py-10">Sin movimientos para mostrar</p>;
   return (
     <table className="w-full text-sm">
       <thead className="border-b bg-muted/50">
@@ -208,8 +297,8 @@ function CuentasTable({
         </tr>
       </thead>
       <tbody>
-        {todas.map((c, i) => (
-          <tr key={i} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
+        {todas.map((c) => (
+          <tr key={`${c._entidad}-${c.id}`} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
             <td className="px-4 py-3 font-medium">{c.entidad_nombre}</td>
             <td className="px-4 py-3">
               <span className={cn(
@@ -248,10 +337,9 @@ function ReportesContent() {
   const hoy = new Date();
   const [activeTab, setActiveTab] = useState<Tab>("ventas");
 
-  const { data: ventas = [], isLoading: loadV, isError: errV } = useQuery({
-    queryKey: ["ventas"],
-    queryFn: () => api.ventas.getAll(),
-  });
+  // Filtros de los historiales: cuántos registros mostrar y rango de fechas opcional
+  const filtroVentas  = useFiltroHistorial();
+  const filtroCuentas = useFiltroHistorial();
 
   const { data: detalles = [], isLoading: loadD } = useQuery({
     queryKey: ["ventas-detalles"],
@@ -278,52 +366,57 @@ function ReportesContent() {
     queryFn: () => api.inventario.getAll(),
   });
 
-  const isLoading = loadV || loadM || loadCC || loadI || loadD || loadCP;
-  const isError   = errV || errM || errCC;
+  // Ventas por mes del año en curso: de enero al mes actual (diciembre → 12 meses)
+  const anioActual = hoy.getFullYear();
+  const mesesDelAnio = hoy.getMonth() + 1;
+  const { data: ventasMes = [], isLoading: loadVM, isError: errVM } = useQuery({
+    queryKey: ["ventas-por-mes", mesesDelAnio],
+    queryFn: () => api.dashboard.ventasPorMes(mesesDelAnio),
+  });
+
+  // Saldo total, saldo por cliente y aging vienen calculados del backend con la misma
+  // base: la suma de los buckets del aging es igual al saldo total.
+  const { data: resumenCC, isLoading: loadRC, isError: errRC } = useQuery({
+    queryKey: ["cuentas-clientes-resumen"],
+    queryFn: () => api.dashboard.cuentasClientes(),
+  });
+
+  const isLoading = loadM || loadCC || loadI || loadD || loadCP || loadVM || loadRC;
+  const isError   = errVM || errM || errCC || errRC;
 
   // ── Analytics ──────────────────────────────────────────────────────────────
 
-  const aging = (() => {
-    const g = { alDia: 0, vencePronto: 0, vencido: 0, vencidoGrave: 0 };
-    cuentasClientes.forEach((m) => {
-      if (!m.vencimiento || m.saldo_actual <= 0) { g.alDia += Number(m.saldo_actual); return; }
-      const dias = Math.ceil((new Date(m.vencimiento).getTime() - hoy.getTime()) / 86400000);
-      if (dias > 30)       g.alDia       += Number(m.monto);
-      else if (dias > 0)   g.vencePronto += Number(m.monto);
-      else if (dias > -60) g.vencido      += Number(m.monto);
-      else                 g.vencidoGrave += Number(m.monto);
-    });
-    return g;
-  })();
+  const agingChart = resumenCC?.aging ?? [];
 
-  const agingChart = [
-    { label: "Al día",       monto: aging.alDia },
-    { label: "Vence pronto", monto: aging.vencePronto },
-    { label: "Vencido",      monto: aging.vencido },
-    { label: "Vencido +60d", monto: aging.vencidoGrave },
-  ];
-
-  const cuentasConVenc  = cuentasClientes.filter(m => m.vencimiento);
-  const cuentasVencidas = cuentasConVenc.filter(
-    m => m.vencimiento && new Date(m.vencimiento) < hoy && Number(m.saldo_actual) > 0
-  );
-  const riesgoMora = cuentasConVenc.length > 0
-    ? Math.round((cuentasVencidas.length / cuentasConVenc.length) * 100)
+  // Riesgo de mora por CUENTAS (backend): de los clientes que hoy deben algo, qué % tiene
+  // al menos una factura vencida e impaga. Antes se contaban todas las facturas vencidas
+  // del historial (392 con solo 6 clientes), aunque ya estuvieran pagadas.
+  const cuentasConSaldo = resumenCC?.cuentas.con_saldo ?? 0;
+  const cuentasVencidas = resumenCC?.cuentas.vencidas ?? 0;
+  const riesgoMora = cuentasConSaldo > 0
+    ? Math.round((cuentasVencidas / cuentasConSaldo) * 100)
     : 0;
 
-  const saldoPorCliente = cuentasClientes.reduce<Record<string, { nombre: string; saldo: number }>>((acc, m) => {
-    const key = String(m.entidad_id);
-    if (!acc[key]) acc[key] = { nombre: m.entidad_nombre, saldo: 0 };
-    acc[key].saldo = Number(m.saldo_actual);
-    return acc;
-  }, {});
-  const totalSaldo = Object.values(saldoPorCliente).reduce((s, v) => s + v.saldo, 0);
-  const concentracion = Object.values(saldoPorCliente)
-    .filter(c => c.saldo > 0)
-    .sort((a, b) => b.saldo - a.saldo)
+  // Dato complementario: qué parte del saldo pendiente ya está vencida (en $), con los
+  // mismos buckets del aging, así coincide con el gráfico de antigüedad de deuda.
+  const BUCKETS_VENCIDOS = ['vencido_30', 'vencido_60', 'vencido_mas_60'];
+  const saldoVencido = agingChart
+    .filter(b => BUCKETS_VENCIDOS.includes(b.clave))
+    .reduce((s, b) => s + b.monto, 0);
+  const saldoTotalCC = resumenCC?.saldo_total ?? 0;
+  const pctSaldoVencido = saldoTotalCC > 0 ? Math.round((saldoVencido / saldoTotalCC) * 100) : 0;
+
+  // Antes se tomaba el saldo del movimiento MÁS VIEJO de cada cliente (la API ordena
+  // por fecha DESC y el reduce se quedaba con el último recorrido). Ahora el backend
+  // devuelve el saldo del último movimiento de cada cliente.
+  const totalSaldo = resumenCC?.saldo_total ?? 0;
+  const clientesConSaldo = (resumenCC?.clientes ?? []).filter(c => c.saldo > 0); // ya vienen ordenados
+  const concentracion = clientesConSaldo
     .slice(0, 5)
     .map(c => ({ ...c, pct: totalSaldo > 0 ? Math.round((c.saldo / totalSaldo) * 100) : 0 }));
-  const top3Pct = concentracion.slice(0, 3).reduce((s, c) => s + c.pct, 0);
+  const top3Pct = totalSaldo > 0
+    ? Math.round((clientesConSaldo.slice(0, 3).reduce((s, c) => s + c.saldo, 0) / totalSaldo) * 100)
+    : 0;
 
   const hace30 = new Date(hoy); hace30.setDate(hoy.getDate() - 30);
   const salidasRecientes = movimientos
@@ -334,20 +427,34 @@ function ReportesContent() {
     : 1;
   const rotacion = stockPromedio > 0 ? (salidasRecientes / stockPromedio).toFixed(2) : "—";
 
-  const ventasPorMes = (() => {
-    const meses: Record<string, number> = {};
-    ventas.forEach(v => {
-      const k = v.fecha.slice(0, 7);
-      meses[k] = (meses[k] ?? 0) + Number(v.total_monto);
-    });
-    return Object.entries(meses)
-      .sort()
-      .slice(-4)
-      .map(([mes, total]) => ({
-        label: new Date(mes + "-01").toLocaleDateString("es-AR", { month: "short", year: "2-digit" }),
-        total,
-      }));
-  })();
+  // El backend agrupa por mes en hora argentina y devuelve 'YYYY-MM' como texto:
+  // la etiqueta se arma con ese string, sin new Date() (que lo tomaría como UTC y
+  // en UTC-3 lo correría al último día del mes anterior).
+  const ventasPorMes = ventasMes.map((m) => ({
+    ...m,
+    // "(en curso)" va solo en el tooltip: con 12 meses, en el eje tapaba la etiqueta de noviembre
+    label: etiquetaMes(m.mes),
+  }));
+
+  // ── Historial de ventas (filtros) ──────────────────────────────────────────
+  // Cada fila de la tabla es una línea de detalle (un producto de una venta). El tope se
+  // aplica sobre VENTAS, no sobre líneas: se muestran todas las líneas de las últimas N ventas.
+  // "detalles" ya viene ordenado por fecha descendente desde el backend.
+  const detallesRango = detalles.filter((d) => filtroVentas.enRango(d.fecha));
+  const ventasRango = [...new Set(detallesRango.map((d) => d.venta_id))];
+  const ventasVisibles = new Set(ventasRango.slice(0, filtroVentas.limite));
+  const detallesVisibles = detallesRango.filter((d) => ventasVisibles.has(d.venta_id));
+
+  // ── Historial de cuentas (filtros) ─────────────────────────────────────────
+  // Clientes y proveedores juntos, del más reciente al más viejo (antes se listaban
+  // todos los de clientes y después todos los de proveedores). El tope cuenta movimientos.
+  const movimientosCuentasRango: MovimientoCuentaReporte[] = [
+    ...cuentasClientes.map(c => ({ ...c, _entidad: "Cliente" as const })),
+    ...cuentasProveedores.map(c => ({ ...c, _entidad: "Proveedor" as const })),
+  ]
+    .filter((c) => filtroCuentas.enRango(c.fecha))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id);
+  const movimientosCuentasVisibles = movimientosCuentasRango.slice(0, filtroCuentas.limite);
 
   // ── Export ─────────────────────────────────────────────────────────────────
 
@@ -360,7 +467,8 @@ function ReportesContent() {
     switch (activeTab) {
       case "ventas": {
         sheetName = "Ventas";
-        rows = detalles.map(d => ({
+        // Exporta lo mismo que se ve en la tabla (filtros de cantidad y fechas aplicados)
+        rows = detallesVisibles.map(d => ({
           Fecha: fmtFechaExcel(d.fecha),
           Cliente: d.cliente_nombre,
           Producto: d.item_nombre,
@@ -387,16 +495,17 @@ function ReportesContent() {
       }
       case "cuentas": {
         sheetName = "Cuentas";
-        const toRow = (c: CuentaMovimiento) => ({
+        // Igual que en ventas: exporta lo que se ve con los filtros aplicados
+        rows = movimientosCuentasVisibles.map(c => ({
           "Cliente/Proveedor": c.entidad_nombre,
+          Entidad: c._entidad,
           Tipo: c.tipo === "factura" ? "Factura" : "Pago",
           Monto: Number(c.monto),
           "Saldo Actual": Number(c.saldo_actual),
           Fecha: fmtFechaExcel(c.fecha),
           Vencimiento: fmtFechaExcel(c.vencimiento),
           Observación: c.observacion ?? "",
-        });
-        rows = [...cuentasClientes.map(toRow), ...cuentasProveedores.map(toRow)];
+        }));
         break;
       }
     }
@@ -452,7 +561,8 @@ function ReportesContent() {
               <MetricCard
                 title="Riesgo de mora"
                 value={`${riesgoMora}%`}
-                sub={`${cuentasVencidas.length} cuentas vencidas`}
+                sub={`${cuentasVencidas} de ${cuentasConSaldo} ${cuentasVencidas === 1 ? "cuenta vencida" : "cuentas vencidas"}`}
+                sub2={`${pctSaldoVencido}% del saldo vencido`}
                 icon={AlertTriangle}
                 variant={riesgoMora > 30 ? "destructive" : riesgoMora > 10 ? "warning" : "success"}
               />
@@ -481,43 +591,15 @@ function ReportesContent() {
           )}
         </div>
 
-        {/* Tabs + data tables */}
-        <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="flex border-b">
-            {TABS.map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors",
-                  activeTab === tab.id
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className="overflow-x-auto">
-            {activeTab === "ventas"  && <VentasTable  detalles={detalles}    isLoading={loadD} />}
-            {activeTab === "stock"   && <StockTable   inventario={inventario} isLoading={loadI} />}
-            {activeTab === "cuentas" && (
-              <CuentasTable
-                clientes={cuentasClientes}
-                proveedores={cuentasProveedores}
-                isLoading={loadCC || loadCP}
-              />
-            )}
-          </div>
-        </div>
-
         {/* Charts */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-xl border bg-card p-6">
-            <h3 className="font-display font-semibold text-card-foreground mb-4">
+            <h3 className="font-display font-semibold text-card-foreground">
               Aging de cuentas por cobrar
             </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Saldo pendiente por vencimiento · Total {fmtCurrency(totalSaldo)}
+            </p>
             {isLoading ? (
               <div className="h-[250px] flex items-center justify-center">
                 <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
@@ -528,10 +610,13 @@ function ReportesContent() {
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(220,13%,91%)" horizontal={false} />
                   <XAxis type="number" stroke="hsl(220,10%,46%)" fontSize={12}
                     tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
-                  <YAxis type="category" dataKey="label" stroke="hsl(220,10%,46%)" fontSize={12} width={90} />
+                  <YAxis type="category" dataKey="label" stroke="hsl(220,10%,46%)" fontSize={12} width={125} />
                   <Tooltip
                     contentStyle={{ background: "hsl(0,0%,100%)", border: "1px solid hsl(220,13%,91%)", borderRadius: "8px" }}
-                    formatter={(v: number) => [fmtCurrency(v), "Monto"]}
+                    formatter={(v: number, _name, item) => [
+                      `${fmtCurrency(v)} · ${item.payload.facturas} ${item.payload.facturas === 1 ? "factura" : "facturas"}`,
+                      "Saldo pendiente",
+                    ]}
                   />
                   <Bar dataKey="monto" fill="hsl(36,90%,50%)" radius={[0, 4, 4, 0]} />
                 </BarChart>
@@ -572,12 +657,12 @@ function ReportesContent() {
         </div>
 
         <div className="rounded-xl border bg-card p-6">
-          <h3 className="font-display font-semibold text-card-foreground mb-4">Ventas por mes</h3>
+          <h3 className="font-display font-semibold text-card-foreground mb-4">Ventas por mes — {anioActual}</h3>
           {isLoading ? (
             <div className="h-[220px] flex items-center justify-center">
               <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
             </div>
-          ) : ventasPorMes.length === 0 ? (
+          ) : ventasPorMes.every((m) => m.cantidad === 0) ? (
             <p className="text-sm text-muted-foreground text-center py-10">Sin ventas registradas</p>
           ) : (
             <ResponsiveContainer width="100%" height={220}>
@@ -588,12 +673,68 @@ function ReportesContent() {
                   tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   contentStyle={{ background: "hsl(0,0%,100%)", border: "1px solid hsl(220,13%,91%)", borderRadius: "8px" }}
-                  formatter={(v: number) => [fmtCurrency(v), "Ventas"]}
+                  labelFormatter={(label, items) =>
+                    items?.[0]?.payload?.en_curso ? `${label} (en curso)` : label
+                  }
+                  formatter={(v: number, _name, item) => [
+                    `${fmtCurrency(v)} · ${item.payload.cantidad} ${item.payload.cantidad === 1 ? "venta" : "ventas"}`,
+                    "Ventas",
+                  ]}
                 />
-                <Bar dataKey="total" fill="hsl(220,70%,60%)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="total" fill="hsl(36,90%,50%)" radius={[4, 4, 0, 0]}>
+                  {/* El mes en curso va más tenue: todavía no está completo */}
+                  {ventasPorMes.map((m) => (
+                    <Cell key={m.mes} fillOpacity={m.en_curso ? 0.45 : 1} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           )}
+        </div>
+
+        {/* Tabs + data tables */}
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="flex border-b">
+            {TABS.map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors",
+                  activeTab === tab.id
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {activeTab === "ventas" && (
+            <FiltroHistorial
+              filtro={filtroVentas}
+              id="ventas"
+              unidad={{ singular: "venta", plural: "ventas" }}
+              mostrados={ventasVisibles.size}
+              total={ventasRango.length}
+            />
+          )}
+          {activeTab === "cuentas" && (
+            <FiltroHistorial
+              filtro={filtroCuentas}
+              id="cuentas"
+              unidad={{ singular: "movimiento", plural: "movimientos" }}
+              mostrados={movimientosCuentasVisibles.length}
+              total={movimientosCuentasRango.length}
+            />
+          )}
+          <div className="overflow-x-auto">
+            {activeTab === "ventas"  && <VentasTable  detalles={detallesVisibles} isLoading={loadD} />}
+            {activeTab === "stock"   && <StockTable   inventario={inventario} isLoading={loadI} />}
+            {activeTab === "cuentas" && (
+              <CuentasTable movimientos={movimientosCuentasVisibles} isLoading={loadCC || loadCP} />
+            )}
+          </div>
         </div>
 
       </div>

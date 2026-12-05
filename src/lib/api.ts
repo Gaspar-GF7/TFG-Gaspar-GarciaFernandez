@@ -53,6 +53,7 @@ export interface ItemInventario {
   unidad_medida: string | null;
   stock_actual: number;
   punto_reorden: number;
+  precio_lista: number | null;  // solo productos terminados (llega como texto desde DECIMAL)
 }
 
 export interface MovimientoStock {
@@ -137,6 +138,90 @@ export interface CuentaMovimiento extends CuentaMovimientoRaw {
   entidad_nombre: string;
   debe: number;
   haber: number;
+}
+
+export interface VentasMes {
+  mes: string;        // 'YYYY-MM' en hora argentina, ya armado por el backend
+  total: number;
+  cantidad: number;
+  en_curso: boolean;
+}
+
+export interface AgingBucket {
+  clave: 'al_dia' | 'vence_pronto' | 'vencido_30' | 'vencido_60' | 'vencido_mas_60' | 'saldo_a_favor';
+  label: string;
+  monto: number;      // saldo pendiente (no monto facturado)
+  facturas: number;
+}
+
+export interface CuentasClientesResumen {
+  saldo_total: number;
+  clientes: { id: number; nombre: string; saldo: number }[];
+  /** Cuentas de clientes con saldo pendiente y cuántas tienen alguna factura vencida */
+  cuentas: { con_saldo: number; vencidas: number };
+  aging: AgingBucket[];
+}
+
+export type PeriodoDashboard = 'semanal' | 'mensual' | 'trimestral' | 'anual';
+
+export interface TopProductos {
+  periodo: PeriodoDashboard;
+  titulo: string;                 // "últimos 7 días", etc.
+  desde: string;                  // 'YYYY-MM-DD' (día argentino)
+  hasta: string;
+  desde_anterior: string;
+  hasta_anterior: string;
+  total_unidades: number;
+  productos: {
+    id: number;
+    nombre: string;
+    unidad_medida: string | null;
+    unidades: number;
+    unidades_anterior: number;
+    porcentaje: number;
+    variacion: number | null;     // null = sin ventas en el período anterior
+  }[];
+}
+
+export interface VentasPeriodo {
+  periodo: PeriodoDashboard;
+  titulo: string;                 // "últimos 7 días", etc.
+  serie: {
+    clave: string;                // 'YYYY-MM-DD': primer día del intervalo
+    etiqueta: string;             // eje X: "Sáb 05/12", "05/12", "Sem 30/11", "dic 26"
+    detalle: string;              // tooltip: "sábado 5 de diciembre de 2026", etc.
+    total: number;
+    cantidad: number;
+    en_curso: boolean;            // el intervalo incluye hoy (todavía no terminó)
+  }[];
+  resumen: {
+    total: number;
+    cantidad: number;
+    total_anterior: number;
+    cantidad_anterior: number;
+    variacion: number | null;     // null = sin ventas en el período anterior
+    desde: string;
+    hasta: string;
+    desde_anterior: string;
+    hasta_anterior: string;
+  };
+}
+
+export interface ResumenPeriodo {
+  desde: string;      // 'YYYY-MM-DD' (día argentino)
+  hasta: string;
+  total: number;
+  cantidad: number;   // cantidad de ventas
+  clientes: number;   // clientes distintos que compraron
+  ticket_promedio: number | null;  // total / cantidad; null si no hubo ventas
+}
+
+export interface ResumenMes {
+  hoy: { total: number; cantidad: number };
+  actual: ResumenPeriodo;     // del 1 a hoy
+  anterior: ResumenPeriodo;   // del 1 al mismo día del mes anterior
+  variacion_total: number | null;
+  variacion_ticket: number | null;  // null si alguno de los dos períodos no tuvo ventas
 }
 
 // ── Helper: calcular estado de stock ─────────────────────────────────────────
@@ -268,6 +353,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  },
+
+  dashboard: {
+    ventasPorMes: (meses = 4) =>
+      request<VentasMes[]>(`/dashboard/ventas-por-mes?meses=${meses}`),
+    cuentasClientes: () => request<CuentasClientesResumen>('/dashboard/cuentas-clientes'),
+    resumenMes: () => request<ResumenMes>('/dashboard/resumen-mes'),
+    ventas: (periodo: PeriodoDashboard) =>
+      request<VentasPeriodo>(`/dashboard/ventas?periodo=${periodo}`),
+    topProductos: (periodo: PeriodoDashboard) =>
+      request<TopProductos>(`/dashboard/top-productos?periodo=${periodo}`),
   },
 
   cuentas: {

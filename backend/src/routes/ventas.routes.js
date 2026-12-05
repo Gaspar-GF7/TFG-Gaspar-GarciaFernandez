@@ -6,6 +6,9 @@ const { getIo } = require('../socket');
 
 const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 
+// Plazo de pago de las facturas que genera una venta
+const DIAS_VENCIMIENTO_FACTURA = 30;
+
 // GET /api/ventas  (?cliente_id=&desde=&hasta=)
 router.get('/', ...todosRoles, async (req, res) => {
   const { cliente_id, desde, hasta } = req.query;
@@ -191,9 +194,14 @@ router.post('/', ...todosRoles, async (req, res) => {
     const saldoPrev  = prevSaldo[0] ? parseFloat(prevSaldo[0].saldo_actual) : 0;
     const saldoNuevo = saldoPrev + totalMonto;
 
+    // Fecha de la factura = día argentino de hoy (la base corre en UTC y después de las
+    // 21 h now()::date ya sería mañana). Vencimiento: 30 días desde la emisión.
     await client.query(
-      `INSERT INTO cuenta_corriente_cliente (cliente_id, tipo, monto, saldo_actual, observacion)
-       VALUES ($1, 'factura', $2, $3, $4)`,
+      `INSERT INTO cuenta_corriente_cliente (cliente_id, tipo, monto, saldo_actual, fecha, vencimiento, observacion)
+       VALUES ($1, 'factura', $2, $3,
+               (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date,
+               (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date + ${DIAS_VENCIMIENTO_FACTURA},
+               $4)`,
       [cliente_id, totalMonto, saldoNuevo, `Venta #${venta.id}`]
     );
 

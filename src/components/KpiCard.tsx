@@ -4,7 +4,13 @@ import { LucideIcon } from "lucide-react";
 interface KpiCardProps {
   title: string;
   value: string;
+  /** Línea secundaria debajo del valor (ej. "10 ventas · 5 clientes") */
+  detail?: string;
   change?: number;
+  /** Texto que acompaña al %: por defecto "vs anterior" */
+  changeLabel?: string;
+  /** Texto gris que se muestra cuando no hay % para mostrar (ej. "Sin ventas en ...") */
+  note?: string;
   icon: LucideIcon;
   variant?: "default" | "success" | "warning" | "destructive";
   onClick?: () => void;
@@ -24,7 +30,9 @@ const iconVariantStyles = {
   destructive: "bg-destructive/10 text-destructive",
 };
 
-export const KpiCard = ({ title, value, change, icon: Icon, variant = "default", onClick }: KpiCardProps) => {
+export const KpiCard = ({
+  title, value, detail, change, changeLabel = "vs anterior", note, icon: Icon, variant = "default", onClick,
+}: KpiCardProps) => {
   return (
     <div
       className={cn(
@@ -50,11 +58,14 @@ export const KpiCard = ({ title, value, change, icon: Icon, variant = "default",
         <div>
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
           <p className="mt-2 text-3xl font-display font-bold text-card-foreground">{value}</p>
-          {change !== undefined && (
+          {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
+          {change !== undefined ? (
             <p className={cn("mt-1 text-sm font-medium", change >= 0 ? "text-success" : "text-destructive")}>
-              {change >= 0 ? "+" : ""}{change.toFixed(1)}% vs anterior
+              {change >= 0 ? "+" : ""}{change.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% {changeLabel}
             </p>
-          )}
+          ) : note ? (
+            <p className="mt-1 text-sm text-muted-foreground">{note}</p>
+          ) : null}
         </div>
         <div className={cn("rounded-lg p-3", iconVariantStyles[variant])}>
           <Icon className="h-5 w-5" />

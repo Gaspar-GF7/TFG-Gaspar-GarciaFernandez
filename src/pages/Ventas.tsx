@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, X, UserPlus } from "lucide-react";
+import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, X, UserPlus, AlertTriangle } from "lucide-react";
 import { AppLayout } from "@/components/AppLayout";
 import { NuevaEntidadDialog } from "@/components/NuevaEntidadDialog";
 import { api, type Venta } from "@/lib/api";
@@ -91,7 +91,21 @@ interface RegistrarVentaDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   clientes: { id: number; nombre: string }[];
-  items: { id: number; nombre: string }[];
+  items: { id: number; nombre: string; precio_lista: number | null }[];
+}
+
+// Si el precio cargado se aleja más que esto del precio de lista, se muestra una
+// advertencia (no bloquea la venta: puede haber descuentos o acuerdos especiales).
+const DESVIO_PRECIO_ADVERTENCIA = 0.10;
+
+/** Texto de advertencia, o null si el precio está dentro del margen (o no hay lista) */
+function advertenciaPrecio(precioTexto: string, precioLista: number | null | undefined): string | null {
+  const precio = Number(precioTexto);
+  if (!precioLista || !precioTexto || isNaN(precio) || precio <= 0) return null;
+  const desvio = (precio - precioLista) / precioLista;
+  if (Math.abs(desvio) <= DESVIO_PRECIO_ADVERTENCIA) return null;
+  const pct = Math.round(Math.abs(desvio) * 100);
+  return `${pct}% ${desvio < 0 ? "menor" : "mayor"} que el precio de lista (${fmtCurrency(precioLista)})`;
 }
 
 function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: RegistrarVentaDialogProps) {
@@ -212,14 +226,29 @@ function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: Registrar
               </div>
 
               <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
-                {fields.map((field, index) => (
-                  <div key={field.id} className="flex items-start gap-2 rounded-lg border p-3">
+                {fields.map((field, index) => {
+                  const linea = watchedItems[index];
+                  const precioLista = items.find((i) => String(i.id) === linea?.item_id)?.precio_lista;
+                  const advertencia = advertenciaPrecio(linea?.precio_unitario ?? "", precioLista);
+                  return (
+                  <div key={field.id} className="rounded-lg border p-3 space-y-2">
+                  <div className="flex items-start gap-2">
                     <FormField
                       control={form.control}
                       name={`items.${index}.item_id`}
                       render={({ field }) => (
                         <FormItem className="flex-1">
-                          <Select onValueChange={field.onChange} value={field.value}>
+                          <Select
+                            onValueChange={(valor) => {
+                              field.onChange(valor);
+                              // Al elegir el producto se propone su precio de lista (se puede editar)
+                              const lista = items.find((i) => String(i.id) === valor)?.precio_lista;
+                              if (lista) {
+                                form.setValue(`items.${index}.precio_unitario`, String(lista), { shouldValidate: true });
+                              }
+                            }}
+                            value={field.value}
+                          >
                             <FormControl>
                               <SelectTrigger>
                                 <SelectValue placeholder="Producto" />
@@ -272,7 +301,15 @@ function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: Registrar
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
-                ))}
+                  {advertencia && (
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-warning">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      {advertencia}
+                    </p>
+                  )}
+                  </div>
+                  );
+                })}
               </div>
               {form.formState.errors.items?.root && (
                 <p className="text-sm font-medium text-destructive">
@@ -548,7 +585,11 @@ const Ventas = () => {
         clientes={clientes.map((c) => ({ id: c.id, nombre: c.nombre }))}
         items={inventario
           .filter((i) => esProductoTerminado(i.categoria))
-          .map((i) => ({ id: i.id, nombre: i.nombre }))}
+          .map((i) => ({
+            id: i.id,
+            nombre: i.nombre,
+            precio_lista: i.precio_lista != null ? Number(i.precio_lista) : null,
+          }))}
       />
 
       <DetalleVentaDialog ventaId={detalleId} onClose={() => setDetalleId(null)} />

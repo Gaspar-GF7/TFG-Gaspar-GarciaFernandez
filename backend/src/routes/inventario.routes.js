@@ -68,15 +68,18 @@ router.get('/:id', ...todosRoles, async (req, res) => {
 
 // POST /api/inventario  (admin)
 router.post('/', ...soloAdmin, async (req, res) => {
-  const { nombre, descripcion, categoria, unidad_medida, stock_actual, punto_reorden } = req.body;
+  const { nombre, descripcion, categoria, unidad_medida, stock_actual, punto_reorden, precio_lista } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es requerido' });
+  if (precio_lista != null && !(Number(precio_lista) > 0)) {
+    return res.status(400).json({ error: 'precio_lista debe ser mayor a 0' });
+  }
   try {
     const { rows } = await pool.query(
-      `INSERT INTO item_inventario (nombre, descripcion, categoria, unidad_medida, stock_actual, punto_reorden)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO item_inventario (nombre, descripcion, categoria, unidad_medida, stock_actual, punto_reorden, precio_lista)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
       [nombre, descripcion ?? null, categoria ?? null, unidad_medida ?? null,
-       stock_actual ?? 0, punto_reorden ?? 0]
+       stock_actual ?? 0, punto_reorden ?? 0, precio_lista ?? null]
     );
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -87,16 +90,21 @@ router.post('/', ...soloAdmin, async (req, res) => {
 
 // PUT /api/inventario/:id  (admin)
 router.put('/:id', ...soloAdmin, async (req, res) => {
-  const { nombre, descripcion, categoria, unidad_medida, punto_reorden } = req.body;
+  const { nombre, descripcion, categoria, unidad_medida, punto_reorden, precio_lista } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es requerido' });
+  if (precio_lista != null && !(Number(precio_lista) > 0)) {
+    return res.status(400).json({ error: 'precio_lista debe ser mayor a 0' });
+  }
   try {
+    // precio_lista es opcional: si no viene en el body se conserva el actual
     const { rows } = await pool.query(
       `UPDATE item_inventario
-       SET nombre=$1, descripcion=$2, categoria=$3, unidad_medida=$4, punto_reorden=$5
-       WHERE id=$6
+       SET nombre=$1, descripcion=$2, categoria=$3, unidad_medida=$4, punto_reorden=$5,
+           precio_lista = CASE WHEN $7 THEN $6::numeric ELSE precio_lista END
+       WHERE id=$8
        RETURNING *`,
       [nombre, descripcion ?? null, categoria ?? null, unidad_medida ?? null,
-       punto_reorden ?? 0, req.params.id]
+       punto_reorden ?? 0, precio_lista ?? null, precio_lista !== undefined, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Item no encontrado' });
     res.json(rows[0]);

@@ -1,16 +1,48 @@
+import { useState } from "react";
 import { DollarSign, ShoppingCart, Package, AlertTriangle, XCircle, ArrowUp, ArrowDown } from "lucide-react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import { KpiCard } from "@/components/KpiCard";
-import { api, calcEstado } from "@/lib/api";
+import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api, calcEstado, type PeriodoDashboard, type VentasPeriodo } from "@/lib/api";
 import { useSocket } from "@/hooks/useSocket";
 
 const formatCurrency = (n: number) =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n);
 
-const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+/** 'YYYY-MM-DD' → 'DD/MM' sin pasar por Date */
+const fmtDiaMes = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+
+const fmtUnidades = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
+
+const PERIODOS: { valor: PeriodoDashboard; label: string }[] = [
+  { valor: "semanal", label: "Semanal" },
+  { valor: "mensual", label: "Mensual" },
+  { valor: "trimestral", label: "Trimestral" },
+  { valor: "anual", label: "Anual" },
+];
+
+type PuntoVentas = VentasPeriodo["serie"][number];
+
+/** Tooltip del gráfico: fecha completa, monto y cantidad de ventas del intervalo */
+function VentasTooltip({ active, payload }: { active?: boolean; payload?: { payload: PuntoVentas }[] }) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="rounded-lg border bg-card px-3 py-2 text-sm shadow-sm">
+      <p className="font-medium text-card-foreground first-letter:uppercase">
+        {p.detalle}{p.en_curso ? " (en curso)" : ""}
+      </p>
+      <p className="text-primary font-semibold">{formatCurrency(p.total)}</p>
+      <p className="text-xs text-muted-foreground">
+        {p.cantidad} {p.cantidad === 1 ? "venta" : "ventas"}
+      </p>
+    </div>
+  );
+}
 
 function KpiSkeleton() {
   return (
@@ -28,7 +60,9 @@ const Dashboard = () => {
 
   useSocket({
     'venta:nueva': () => {
-      queryClient.invalidateQueries({ queryKey: ['ventas'] });
+      queryClient.invalidateQueries({ queryKey: ['ventas-periodo'] });
+      queryClient.invalidateQueries({ queryKey: ['resumen-mes'] });
+      queryClient.invalidateQueries({ queryKey: ['top-productos'] });
       queryClient.invalidateQueries({ queryKey: ['inventario'] });
       queryClient.invalidateQueries({ queryKey: ['movimientos'] });
     },
@@ -38,49 +72,45 @@ const Dashboard = () => {
     },
   });
 
-  const { data: ventas = [], isLoading: loadVentas, isError: errVentas } = useQuery({
-    queryKey: ['ventas'],
-    queryFn: () => api.ventas.getAll(),
-  });
-
   const { data: inventario = [], isLoading: loadInv, isError: errInv } = useQuery({
     queryKey: ['inventario'],
     queryFn: () => api.inventario.getAll(),
   });
 
-  const { data: movimientos = [], isLoading: loadMov } = useQuery({
-    queryKey: ['movimientos'],
-    queryFn: () => api.movimientos.getAll(),
+  // Período del Dashboard: lo comparten el gráfico de ventas y el Top productos
+  const [periodo, setPeriodo] = useState<PeriodoDashboard>('semanal');
+
+  // Serie del gráfico armada en el backend (días argentinos, 0 donde no hubo ventas)
+  const { data: ventasData, isLoading: loadVentas, isError: errVentas } = useQuery({
+    queryKey: ['ventas-periodo', periodo],
+    queryFn: () => api.dashboard.ventas(periodo),
   });
 
-  const isLoading = loadVentas || loadInv || loadMov;
-  const isError   = errVentas || errInv;
+  const { data: topData, isLoading: loadTop, isError: errTop } = useQuery({
+    queryKey: ['top-productos', periodo],
+    queryFn: () => api.dashboard.topProductos(periodo),
+  });
+
+  // KPIs de hoy y del mes, calculados en el backend en días argentinos.
+  // El comparativo es "mismo período": del 1 al día N de este mes vs del 1 al día N del anterior.
+  const { data: resumen, isLoading: loadRes, isError: errRes } = useQuery({
+    queryKey: ['resumen-mes'],
+    queryFn: () => api.dashboard.resumenMes(),
+  });
+
+  // El gráfico tiene su propio spinner (loadVentas) para no ocultar los KPIs al cambiar de período
+  const isLoading = loadInv || loadTop || loadRes;
+  const isError   = errVentas || errInv || errTop || errRes;
 
   // ── Derivaciones ────────────────────────────────────────────────────────────
-  const hoy   = new Date();
-  const hoyStr = hoy.toISOString().slice(0, 10);
-  const mesStr = hoy.toISOString().slice(0, 7);
-
-  const ventasHoy = ventas
-    .filter((v) => v.fecha.slice(0, 10) === hoyStr)
-    .reduce((s, v) => s + Number(v.total_monto), 0);
-
-  const ventasMes = ventas
-    .filter((v) => v.fecha.slice(0, 7) === mesStr)
-    .reduce((s, v) => s + Number(v.total_monto), 0);
-
-  const ventasMesAnt = ventas
-    .filter((v) => {
-      const d = new Date(v.fecha);
-      return d.getMonth() === hoy.getMonth() - 1 && d.getFullYear() === hoy.getFullYear();
-    })
-    .reduce((s, v) => s + Number(v.total_monto), 0);
-
-  const ventasMesCambio = ventasMesAnt > 0
-    ? ((ventasMes - ventasMesAnt) / ventasMesAnt) * 100
-    : null;
-
-  const cantVentasMes = ventas.filter((v) => v.fecha.slice(0, 7) === mesStr).length;
+  const ventasHoy       = resumen?.hoy.total ?? 0;
+  const ventasMes       = resumen?.actual.total ?? 0;
+  const ventasMesCambio = resumen?.variacion_total ?? null;
+  const cantVentasMes   = resumen?.actual.cantidad ?? 0;
+  const clientesMes     = resumen?.actual.clientes ?? 0;
+  // Ticket promedio = ingresos del mes / cantidad de ventas (calculado en el backend)
+  const ticketMes       = resumen?.actual.ticket_promedio ?? null;
+  const ticketCambio    = resumen?.variacion_ticket ?? null;
 
   const alertCount = inventario.filter(
     (i) => calcEstado(Number(i.stock_actual), Number(i.punto_reorden)) !== 'ok'
@@ -90,67 +120,18 @@ const Dashboard = () => {
     (i) => calcEstado(Number(i.stock_actual), Number(i.punto_reorden)) === 'critico'
   ).length;
 
-  // ── Gráfico últimos 7 días ───────────────────────────────────────────────────
-  const chartData = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(hoy);
-    d.setDate(d.getDate() - (6 - i));
-    const dStr = d.toISOString().slice(0, 10);
-    const total = ventas
-      .filter((v) => v.fecha.slice(0, 10) === dStr)
-      .reduce((s, v) => s + Number(v.total_monto), 0);
-    return { day: DIAS[d.getDay()], ventas: total };
-  });
+  // ── Gráfico de ventas del período ────────────────────────────────────────────
+  const serie = ventasData?.serie ?? [];
+  const resumenVentas = ventasData?.resumen;
 
-  // ── Top Productos por salidas ────────────────────────────────────────────────
-  const salidasPorItem = movimientos
-    .filter((m) => m.tipo === 'salida')
-    .reduce<Record<string, number>>((acc, m) => {
-      acc[m.item_nombre] = (acc[m.item_nombre] ?? 0) + Number(m.cantidad);
-      return acc;
-    }, {});
-
-  // Productos terminados: se listan todos aunque todavía no tengan salidas registradas
-  const productosTerminados = inventario.filter((i) => i.categoria === 'Producto terminado');
-
-  const totalSalidas = productosTerminados.reduce(
-    (s, i) => s + (salidasPorItem[i.nombre] ?? 0),
-    0
-  );
-
-  // Comparación de salidas por producto contra el mes anterior
-  const inicioMesAnt = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
-  const mesAntStr = inicioMesAnt.toISOString().slice(0, 7);
-
-  const salidasPorItemEnMes = (mesTarget: string) =>
-    movimientos
-      .filter((m) => m.tipo === 'salida' && m.fecha.slice(0, 7) === mesTarget)
-      .reduce<Record<string, number>>((acc, m) => {
-        acc[m.item_nombre] = (acc[m.item_nombre] ?? 0) + Number(m.cantidad);
-        return acc;
-      }, {});
-
-  const salidasMesActual = salidasPorItemEnMes(mesStr);
-  const salidasMesAnterior = salidasPorItemEnMes(mesAntStr);
-
-  const calcVariacionProducto = (nombre: string): number | null => {
-    const actual = salidasMesActual[nombre] ?? 0;
-    const anterior = salidasMesAnterior[nombre] ?? 0;
-    if (anterior === 0) return null;
-    return ((actual - anterior) / anterior) * 100;
-  };
-
-  const topProducts = productosTerminados
-    .map((item) => {
-      const qty = salidasPorItem[item.nombre] ?? 0;
-      return {
-        name: item.nombre,
-        ventas: qty,
-        porcentaje: totalSalidas > 0 ? Math.round((qty / totalSalidas) * 100) : 0,
-        variacion: calcVariacionProducto(item.nombre),
-      };
-    })
-    .sort((a, b) => b.ventas - a.ventas)
-    .slice(0, 5);
+  // ── Top Productos ────────────────────────────────────────────────────────────
+  // Sale de detalle_venta (ventas reales) para el período seleccionado y compara contra
+  // el período anterior de igual duración. Antes se armaba con movimientos de salida de
+  // TODO el historial, mientras la variación comparaba el mes en curso con el anterior.
+  const topProducts = (topData?.productos ?? []).slice(0, 5);
+  const periodoAnteriorTxt = topData
+    ? `${fmtDiaMes(topData.desde_anterior)} al ${fmtDiaMes(topData.hasta_anterior)}`
+    : "";
 
   return (
     <AppLayout>
@@ -178,11 +159,21 @@ const Dashboard = () => {
                 title="Ingresos del Mes"
                 value={formatCurrency(ventasMes)}
                 change={ventasMesCambio ?? undefined}
+                changeLabel="vs mismo período mes anterior"
+                note="Sin ventas en el mismo período del mes anterior"
                 icon={ShoppingCart}
               />
               <KpiCard
-                title="Transacciones del Mes"
-                value={`${cantVentasMes} ventas`}
+                title="Ticket promedio"
+                value={ticketMes === null ? "—" : formatCurrency(ticketMes)}
+                detail={
+                  ticketMes === null
+                    ? "Sin ventas este mes"
+                    : `${cantVentasMes} ${cantVentasMes === 1 ? "venta" : "ventas"} · ${clientesMes} ${clientesMes === 1 ? "cliente" : "clientes"}`
+                }
+                change={ticketCambio ?? undefined}
+                changeLabel="vs mismo período mes anterior"
+                note={ticketMes === null ? undefined : "Sin ventas en el mismo período del mes anterior"}
                 icon={Package}
                 variant="success"
               />
@@ -200,35 +191,69 @@ const Dashboard = () => {
         {/* Charts */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 rounded-xl border bg-card p-6">
-            <h3 className="font-display font-semibold text-card-foreground mb-4">Ventas — Últimos 7 días</h3>
-            {isLoading ? (
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="font-display font-semibold text-card-foreground">
+                  Ventas — {ventasData?.titulo ?? "…"}
+                </h3>
+                {resumenVentas && (
+                  <p className="text-xs text-muted-foreground">
+                    Total: {formatCurrency(resumenVentas.total)} · {resumenVentas.cantidad}{" "}
+                    {resumenVentas.cantidad === 1 ? "venta" : "ventas"} · vs período anterior:{" "}
+                    {resumenVentas.variacion === null ? (
+                      <span>sin ventas</span>
+                    ) : (
+                      <span className={resumenVentas.variacion >= 0 ? "text-success font-medium" : "text-destructive font-medium"}>
+                        {resumenVentas.variacion >= 0 ? "+" : "−"}
+                        {Math.abs(resumenVentas.variacion).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
+              <Tabs value={periodo} onValueChange={(v) => setPeriodo(v as PeriodoDashboard)}>
+                <TabsList>
+                  {PERIODOS.map((p) => (
+                    <TabsTrigger key={p.valor} value={p.valor} className="text-xs">
+                      {p.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+            {loadVentas ? (
               <div className="h-[300px] flex items-center justify-center">
                 <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
               </div>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="ventasGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(36,90%,50%)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="hsl(36,90%,50%)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(220,13%,91%)" />
-                  <XAxis dataKey="day" stroke="hsl(220,10%,46%)" fontSize={12} />
-                  <YAxis stroke="hsl(220,10%,46%)" fontSize={12} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
-                  <Tooltip
-                    contentStyle={{ background: "hsl(0,0%,100%)", border: "1px solid hsl(220,13%,91%)", borderRadius: "8px" }}
-                    formatter={(value: number) => [formatCurrency(value), "Ventas"]}
+                <BarChart data={serie}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(220,13%,91%)" vertical={false} />
+                  <XAxis dataKey="etiqueta" stroke="hsl(220,10%,46%)" fontSize={12} interval="preserveStartEnd" minTickGap={8} />
+                  <YAxis
+                    stroke="hsl(220,10%,46%)"
+                    fontSize={12}
+                    tickFormatter={(v: number) => `$${(v / 1000).toLocaleString("es-AR", { maximumFractionDigits: 0 })}k`}
                   />
-                  <Area type="monotone" dataKey="ventas" stroke="hsl(36,90%,50%)" fill="url(#ventasGrad)" strokeWidth={2} />
-                </AreaChart>
+                  <Tooltip content={<VentasTooltip />} cursor={{ fill: "hsl(220,13%,91%)", opacity: 0.5 }} />
+                  <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={48}>
+                    {serie.map((p) => (
+                      // El intervalo en curso (hoy) va más claro: todavía no terminó
+                      <Cell key={p.clave} fill="hsl(36,90%,50%)" fillOpacity={p.en_curso ? 0.45 : 1} />
+                    ))}
+                  </Bar>
+                </BarChart>
               </ResponsiveContainer>
             )}
           </div>
 
           <div className="rounded-xl border bg-card p-6">
-            <h3 className="font-display font-semibold text-card-foreground mb-4">Top Productos (salidas)</h3>
+            <h3 className="font-display font-semibold text-card-foreground">
+              Top productos — {topData?.titulo ?? "…"}
+            </h3>
+            <p className="text-xs text-muted-foreground mb-4">
+              Unidades vendidas y participación · variación vs período anterior
+            </p>
             {isLoading ? (
               <div className="space-y-4">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -238,30 +263,43 @@ const Dashboard = () => {
                   </div>
                 ))}
               </div>
-            ) : topProducts.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-8">Sin movimientos de salida registrados</p>
+            ) : !topData || topData.total_unidades === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-8">Sin ventas en el período</p>
             ) : (
               <div className="space-y-4">
                 {topProducts.map((product, i) => (
-                  <div key={i} className="space-y-1.5">
+                  <div key={product.id} className="space-y-1.5">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-card-foreground font-medium truncate mr-2">{product.name}</span>
+                      <span className="text-card-foreground font-medium truncate mr-2">{product.nombre}</span>
                       <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-muted-foreground">{product.porcentaje}%</span>
-                        {product.variacion !== null && (
-                          <span
-                            className={`inline-flex items-center gap-0.5 text-xs font-medium ${
-                              product.variacion >= 0 ? "text-success" : "text-destructive"
-                            }`}
-                          >
-                            {product.variacion >= 0 ? (
-                              <ArrowUp className="h-3 w-3" />
+                        <span className="text-muted-foreground">
+                          {fmtUnidades(product.unidades)} u · {Math.round(product.porcentaje)}%
+                        </span>
+                        <UiTooltip>
+                          <TooltipTrigger asChild>
+                            {product.variacion === null ? (
+                              <span className="text-xs text-muted-foreground cursor-help">—</span>
                             ) : (
-                              <ArrowDown className="h-3 w-3" />
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-xs font-medium cursor-help ${
+                                  product.variacion >= 0 ? "text-success" : "text-destructive"
+                                }`}
+                              >
+                                {product.variacion >= 0 ? (
+                                  <ArrowUp className="h-3 w-3" />
+                                ) : (
+                                  <ArrowDown className="h-3 w-3" />
+                                )}
+                                {Math.abs(Math.round(product.variacion))}%
+                              </span>
                             )}
-                            {Math.abs(Math.round(product.variacion))}%
-                          </span>
-                        )}
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {product.variacion === null
+                              ? `Sin ventas en el período anterior (${periodoAnteriorTxt})`
+                              : `vs período anterior (${periodoAnteriorTxt}): ${fmtUnidades(product.unidades_anterior)} u`}
+                          </TooltipContent>
+                        </UiTooltip>
                       </span>
                     </div>
                     <div className="h-2 rounded-full bg-muted overflow-hidden">

@@ -69,8 +69,10 @@ function SkeletonRow() {
   );
 }
 
+// Fecha de hoy en hora local (toISOString usaría UTC y después de las 21 h daría "mañana")
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 const movimientoSchema = z.object({
