@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { PlusCircle, XCircle, TrendingUp, TrendingDown, X } from "lucide-react";
+import { PlusCircle, XCircle, TrendingUp, TrendingDown, X, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/AppLayout";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -10,6 +10,7 @@ import { api, CuentaMovimiento } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { useSocket } from "@/hooks/useSocket";
+import { NuevaEntidadDialog } from "@/components/NuevaEntidadDialog";
 
 const formatCurrency = (n: number) =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n);
@@ -35,9 +36,10 @@ interface CuentaTabProps {
   isError: boolean;
   tipo: "cliente" | "proveedor";
   puedeRegistrar: boolean;
+  puedeCrearEntidad: boolean;
 }
 
-function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: CuentaTabProps) {
+function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar, puedeCrearEntidad }: CuentaTabProps) {
   const queryClient = useQueryClient();
 
   useSocket({
@@ -49,9 +51,15 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: Cu
     },
   });
 
-  const entidades = Array.from(
-    new Map(movimientos.map((m) => [m.entidad_id, m.entidad_nombre])).entries()
-  ).map(([id, nombre]) => ({ id, nombre }));
+  // La lista del desplegable sale de las tablas cliente/proveedor (no de los movimientos),
+  // así aparecen también las entidades que todavía no tienen movimientos.
+  // La clave ["clientes"] es la misma que usa Ventas.tsx: comparten la caché.
+  const { data: entidades = [], isLoading: loadingEntidades } = useQuery<{ id: number; nombre: string }[]>({
+    queryKey: [tipo === "cliente" ? "clientes" : "proveedores"],
+    queryFn: () => (tipo === "cliente" ? api.clientes.getAll() : api.proveedores.getAll()),
+  });
+
+  const [nuevaEntidadOpen, setNuevaEntidadOpen] = useState(false);
 
   const [entidadId, setEntidadId] = useState<number | null>(null);
   const selectedId = entidadId ?? (entidades[0]?.id ?? null);
@@ -134,16 +142,34 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: Cu
       )}
 
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <select
-          value={selectedId ?? ""}
-          onChange={(e) => setEntidadId(Number(e.target.value))}
-          className="rounded-lg border bg-card px-3 py-2 text-sm text-card-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 min-w-[220px]"
-          disabled={isLoading || entidades.length === 0}
-        >
-          {entidades.map((e) => (
-            <option key={e.id} value={e.id}>{e.nombre}</option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedId ?? ""}
+            onChange={(e) => setEntidadId(Number(e.target.value))}
+            className="rounded-lg border bg-card px-3 py-2 text-sm text-card-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 min-w-[220px]"
+            disabled={loadingEntidades || entidades.length === 0}
+          >
+            {entidades.length === 0 && (
+              <option value="">
+                {loadingEntidades ? "Cargando..." : `No hay ${tipo === "cliente" ? "clientes" : "proveedores"}`}
+              </option>
+            )}
+            {entidades.map((e) => (
+              <option key={e.id} value={e.id}>{e.nombre}</option>
+            ))}
+          </select>
+
+          {puedeCrearEntidad && (
+            <button
+              type="button"
+              onClick={() => setNuevaEntidadOpen(true)}
+              className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm font-medium text-card-foreground hover:bg-muted transition-colors"
+            >
+              <UserPlus className="h-4 w-4" />
+              {tipo === "cliente" ? "Nuevo cliente" : "Nuevo proveedor"}
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-4">
           {selectedId && !isLoading && (
@@ -358,6 +384,14 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar }: Cu
           </div>
         </div>
       )}
+
+      {/* ── Modal de alta de cliente / proveedor ───────────────────────────────── */}
+      <NuevaEntidadDialog
+        tipo={tipo}
+        open={nuevaEntidadOpen}
+        onOpenChange={setNuevaEntidadOpen}
+        onCreated={(entidad) => setEntidadId(entidad.id)}
+      />
     </div>
   );
 }
@@ -385,6 +419,8 @@ const Cuentas = () => {
 function CuentasContent() {
   const { user } = useAuth();
   const puedeRegistrar = user?.rol === "administrador" || user?.rol === "administracion";
+  // El backend (POST /clientes y POST /proveedores) solo permite el alta al rol administrador.
+  const puedeCrearEntidad = user?.rol === "administrador";
 
   const { data: cuentasClientes = [], isLoading: loadCli, isError: errCli } = useQuery({
     queryKey: ["cuentas-clientes"],
@@ -417,6 +453,7 @@ function CuentasContent() {
               isError={errCli}
               tipo="cliente"
               puedeRegistrar={puedeRegistrar}
+              puedeCrearEntidad={puedeCrearEntidad}
             />
           </TabsContent>
 
@@ -427,6 +464,7 @@ function CuentasContent() {
               isError={errProv}
               tipo="proveedor"
               puedeRegistrar={puedeRegistrar}
+              puedeCrearEntidad={puedeCrearEntidad}
             />
           </TabsContent>
         </Tabs>

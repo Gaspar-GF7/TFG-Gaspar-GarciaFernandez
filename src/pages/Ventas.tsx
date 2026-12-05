@@ -4,9 +4,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, X } from "lucide-react";
+import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, X, UserPlus } from "lucide-react";
 import { AppLayout } from "@/components/AppLayout";
+import { NuevaEntidadDialog } from "@/components/NuevaEntidadDialog";
 import { api, type Venta } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { useSocket } from "@/hooks/useSocket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,6 +96,10 @@ interface RegistrarVentaDialogProps {
 
 function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: RegistrarVentaDialogProps) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // El backend (POST /clientes) solo permite el alta al rol administrador.
+  const puedeCrearCliente = user?.rol === "administrador";
+  const [nuevoClienteOpen, setNuevoClienteOpen] = useState(false);
 
   const form = useForm<VentaFormValues>({
     resolver: zodResolver(ventaSchema),
@@ -157,7 +163,21 @@ function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: Registrar
               name="cliente_id"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Cliente *</FormLabel>
+                  <div className="flex items-center justify-between">
+                    <FormLabel>Cliente *</FormLabel>
+                    {puedeCrearCliente && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setNuevoClienteOpen(true)}
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Nuevo cliente
+                      </Button>
+                    )}
+                  </div>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -281,6 +301,17 @@ function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: Registrar
             </DialogFooter>
           </form>
         </Form>
+
+        {/* Modal anidado: queda fuera del <form> de venta para que su submit no lo dispare.
+            Radix maneja la pila de diálogos: Esc / click afuera cierran solo el de arriba. */}
+        <NuevaEntidadDialog
+          tipo="cliente"
+          open={nuevoClienteOpen}
+          onOpenChange={setNuevoClienteOpen}
+          onCreated={(cliente) =>
+            form.setValue("cliente_id", String(cliente.id), { shouldValidate: true, shouldDirty: true })
+          }
+        />
       </DialogContent>
     </Dialog>
   );

@@ -110,6 +110,14 @@ export interface Cliente {
   direccion: string | null;
 }
 
+export interface Proveedor {
+  id: number;
+  nombre: string;
+  email: string | null;
+  telefono: string | null;
+  condicion_pago: string | null;
+}
+
 export interface CuentaMovimientoRaw {
   id: number;
   cliente_id?: number;
@@ -233,6 +241,33 @@ export const api = {
       const q = qs.toString();
       return request<Cliente[]>(`/clientes${q ? `?${q}` : ''}`);
     },
+    create: (body: {
+      nombre: string;
+      email?: string;
+      telefono?: string;
+      direccion?: string;
+    }) => request<Cliente>('/clientes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  },
+
+  proveedores: {
+    getAll: (params?: { search?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      const q = qs.toString();
+      return request<Proveedor[]>(`/proveedores${q ? `?${q}` : ''}`);
+    },
+    create: (body: {
+      nombre: string;
+      email?: string;
+      telefono?: string;
+      condicion_pago?: string;
+    }) => request<Proveedor>('/proveedores', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   },
 
   cuentas: {
