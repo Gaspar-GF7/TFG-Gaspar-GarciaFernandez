@@ -6,6 +6,8 @@ const { getIo } = require('../socket');
 
 const todosRoles = [auth, roles('administrador', 'operador')];
 
+const esProductoTerminado = (categoria) => categoria?.toLowerCase() === 'producto terminado';
+
 // GET /api/movimientos  (?item_id=&tipo=&desde=&hasta=)
 router.get('/', ...todosRoles, async (req, res) => {
   const { item_id, tipo, desde, hasta } = req.query;
@@ -87,12 +89,18 @@ router.post('/', ...todosRoles, async (req, res) => {
     await client.query('BEGIN');
 
     const { rows: items } = await client.query(
-      'SELECT id, stock_actual FROM item_inventario WHERE id=$1 FOR UPDATE',
+      'SELECT id, categoria, stock_actual FROM item_inventario WHERE id=$1 FOR UPDATE',
       [item_id]
     );
     if (!items[0]) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Item no encontrado' });
+    }
+    // Los productos terminados son bolsas: no hay fracciones de unidad.
+    // Los insumos (kg, litros) sí admiten decimales.
+    if (esProductoTerminado(items[0].categoria) && !Number.isInteger(Number(cantidad))) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Los productos terminados se mueven en unidades enteras' });
     }
 
     const stockActual = parseFloat(items[0].stock_actual);

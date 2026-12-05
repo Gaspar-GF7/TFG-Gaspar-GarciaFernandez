@@ -6,6 +6,20 @@ const roles  = require('../middleware/roles');
 const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 const soloAdmin  = [auth, roles('administrador')];
 
+const esProductoTerminado = (categoria) => categoria?.toLowerCase() === 'producto terminado';
+
+// Los productos terminados son bolsas: stock y punto de reorden van en unidades enteras.
+// Devuelve el mensaje de error, o null si está bien.
+function validarEnterosProducto(categoria, campos) {
+  if (!esProductoTerminado(categoria)) return null;
+  for (const [nombre, valor] of Object.entries(campos)) {
+    if (valor != null && !Number.isInteger(Number(valor))) {
+      return `${nombre} debe ser un número entero en un producto terminado`;
+    }
+  }
+  return null;
+}
+
 // GET /api/inventario  (filtros opcionales: ?categoria=&search=&bajo_stock=1)
 router.get('/', ...todosRoles, async (req, res) => {
   const { categoria, search, bajo_stock } = req.query;
@@ -73,6 +87,8 @@ router.post('/', ...soloAdmin, async (req, res) => {
   if (precio_lista != null && !(Number(precio_lista) > 0)) {
     return res.status(400).json({ error: 'precio_lista debe ser mayor a 0' });
   }
+  const errorEnteros = validarEnterosProducto(categoria, { stock_actual, punto_reorden });
+  if (errorEnteros) return res.status(400).json({ error: errorEnteros });
   try {
     const { rows } = await pool.query(
       `INSERT INTO item_inventario (nombre, descripcion, categoria, unidad_medida, stock_actual, punto_reorden, precio_lista)
@@ -95,6 +111,8 @@ router.put('/:id', ...soloAdmin, async (req, res) => {
   if (precio_lista != null && !(Number(precio_lista) > 0)) {
     return res.status(400).json({ error: 'precio_lista debe ser mayor a 0' });
   }
+  const errorEnteros = validarEnterosProducto(categoria, { punto_reorden });
+  if (errorEnteros) return res.status(400).json({ error: errorEnteros });
   try {
     // precio_lista es opcional: si no viene en el body se conserva el actual
     const { rows } = await pool.query(

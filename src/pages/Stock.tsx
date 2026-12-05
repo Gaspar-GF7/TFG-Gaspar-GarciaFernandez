@@ -75,6 +75,9 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+const esProductoTerminado = (categoria: string | null | undefined) =>
+  categoria?.toLowerCase() === "producto terminado";
+
 const movimientoSchema = z.object({
   item_id: z.string().min(1, "Seleccioná un ítem"),
   tipo: z.enum(["entrada", "salida"], { required_error: "Seleccioná el tipo de movimiento" }),
@@ -89,6 +92,8 @@ const movimientoSchema = z.object({
 
 type MovimientoFormValues = z.infer<typeof movimientoSchema>;
 
+const MSG_SOLO_ENTEROS = "Los productos terminados se mueven en unidades enteras";
+
 const movimientoDefaults: MovimientoFormValues = {
   item_id: "",
   tipo: "entrada",
@@ -100,16 +105,33 @@ const movimientoDefaults: MovimientoFormValues = {
 interface RegistrarMovimientoDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  items: { id: number; producto: string }[];
+  items: { id: number; producto: string; entero: boolean }[];
 }
 
 function RegistrarMovimientoDialog({ open, onOpenChange, items }: RegistrarMovimientoDialogProps) {
   const queryClient = useQueryClient();
 
+  // Los productos terminados son bolsas: solo admiten cantidades enteras. Los insumos
+  // (papa en kg, aceite en litros, sal) sí pueden llevar decimales. Como depende del
+  // ítem elegido, esta regla se controla al enviar (ver onSubmit), además del backend.
+  const idsEnteros = new Set(items.filter((i) => i.entero).map((i) => String(i.id)));
+
   const form = useForm<MovimientoFormValues>({
     resolver: zodResolver(movimientoSchema),
     defaultValues: movimientoDefaults,
   });
+
+  function onSubmit(values: MovimientoFormValues) {
+    if (idsEnteros.has(values.item_id) && !Number.isInteger(Number(values.cantidad))) {
+      form.setError("cantidad", { message: MSG_SOLO_ENTEROS });
+      return;
+    }
+    mutation.mutate(values);
+  }
+
+  // El campo Cantidad se adapta al ítem elegido: enteros para productos terminados
+  const itemSeleccionado = form.watch("item_id");
+  const soloEnteros = idsEnteros.has(itemSeleccionado);
 
   const mutation = useMutation({
     mutationFn: (values: MovimientoFormValues) =>
@@ -146,7 +168,7 @@ function RegistrarMovimientoDialog({ open, onOpenChange, items }: RegistrarMovim
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((values) => mutation.mutate(values))} className="space-y-4">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
               control={form.control}
               name="item_id"
@@ -202,8 +224,22 @@ function RegistrarMovimientoDialog({ open, onOpenChange, items }: RegistrarMovim
                 <FormItem>
                   <FormLabel>Cantidad *</FormLabel>
                   <FormControl>
-                    <Input type="number" min="0.01" step="0.01" placeholder="0" {...field} />
+                    <Input
+                      type="number"
+                      min={soloEnteros ? "1" : "0.01"}
+                      step={soloEnteros ? "1" : "0.01"}
+                      inputMode={soloEnteros ? "numeric" : "decimal"}
+                      placeholder="0"
+                      {...field}
+                      // Producto terminado: bloquea coma, punto y notación científica al tipear
+                      onKeyDown={(e) => {
+                        if (soloEnteros && [",", ".", "e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+                      }}
+                    />
                   </FormControl>
+                  {soloEnteros && (
+                    <p className="text-xs text-muted-foreground">Producto terminado: solo unidades enteras</p>
+                  )}
                   <FormMessage />
                 </FormItem>
               )}
@@ -450,7 +486,7 @@ function StockContent() {
       <RegistrarMovimientoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        items={items.map((i) => ({ id: i.id, producto: i.producto }))}
+        items={items.map((i) => ({ id: i.id, producto: i.producto, entero: esProductoTerminado(i.categoria) }))}
       />
     </AppLayout>
   );
