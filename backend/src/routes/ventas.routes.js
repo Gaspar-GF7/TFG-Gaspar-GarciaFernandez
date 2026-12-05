@@ -108,6 +108,10 @@ router.post('/', ...todosRoles, async (req, res) => {
     if (Number(it.cantidad) <= 0 || Number(it.precio_unitario) <= 0) {
       return res.status(400).json({ error: 'cantidad y precio_unitario deben ser mayores a 0' });
     }
+    // Solo se venden productos terminados (bolsas): no hay fracciones de unidad
+    if (!Number.isInteger(Number(it.cantidad))) {
+      return res.status(400).json({ error: 'La cantidad debe ser un número entero' });
+    }
   }
 
   const client = await pool.connect();

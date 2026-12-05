@@ -67,7 +67,9 @@ const lineaSchema = z.object({
     .string()
     .min(1, "Obligatorio")
     .refine((v) => !isNaN(Number(v)), "Número inválido")
-    .refine((v) => Number(v) > 0, "Debe ser mayor a 0"),
+    .refine((v) => Number(v) > 0, "Debe ser mayor a 0")
+    // Se venden productos terminados (bolsas): la cantidad es siempre un número entero
+    .refine((v) => Number.isInteger(Number(v)), "La cantidad debe ser un número entero"),
   precio_unitario: z
     .string()
     .min(1, "Obligatorio")
@@ -272,7 +274,18 @@ function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: Registrar
                       render={({ field }) => (
                         <FormItem className="w-28">
                           <FormControl>
-                            <Input type="number" min="0.01" step="0.01" placeholder="Cantidad" {...field} />
+                            <Input
+                              type="number"
+                              min="1"
+                              step="1"
+                              inputMode="numeric"
+                              placeholder="Cantidad"
+                              {...field}
+                              // Bloquea la coma, el punto y la notación científica al tipear
+                              onKeyDown={(e) => {
+                                if ([",", ".", "e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+                              }}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
