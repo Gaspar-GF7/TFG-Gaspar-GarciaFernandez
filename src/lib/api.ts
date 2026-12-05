@@ -186,12 +186,14 @@ export interface TopProductos {
 export interface VentasPeriodo {
   periodo: PeriodoDashboard;
   titulo: string;                 // "últimos 7 días", etc.
+  producto: { id: number; nombre: string } | null;  // null = todas las ventas
   serie: {
     clave: string;                // 'YYYY-MM-DD': primer día del intervalo
     etiqueta: string;             // eje X: "Sáb 05/12", "05/12", "Sem 30/11", "dic 26"
     detalle: string;              // tooltip: "sábado 5 de diciembre de 2026", etc.
-    total: number;
-    cantidad: number;
+    total: number;                // con producto: solo lo facturado de ese producto
+    cantidad: number;             // ventas (con producto: ventas que lo incluyeron)
+    unidades: number | null;      // solo con producto
     en_curso: boolean;            // el intervalo incluye hoy (todavía no terminó)
   }[];
   resumen: {
@@ -199,6 +201,7 @@ export interface VentasPeriodo {
     cantidad: number;
     total_anterior: number;
     cantidad_anterior: number;
+    unidades: number | null;      // solo con producto
     variacion: number | null;     // null = sin ventas en el período anterior
     desde: string;
     hasta: string;
@@ -360,8 +363,10 @@ export const api = {
       request<VentasMes[]>(`/dashboard/ventas-por-mes?meses=${meses}`),
     cuentasClientes: () => request<CuentasClientesResumen>('/dashboard/cuentas-clientes'),
     resumenMes: () => request<ResumenMes>('/dashboard/resumen-mes'),
-    ventas: (periodo: PeriodoDashboard) =>
-      request<VentasPeriodo>(`/dashboard/ventas?periodo=${periodo}`),
+    ventas: (periodo: PeriodoDashboard, productoId: number | null = null) =>
+      request<VentasPeriodo>(
+        `/dashboard/ventas?periodo=${periodo}${productoId !== null ? `&producto=${productoId}` : ""}`
+      ),
     topProductos: (periodo: PeriodoDashboard) =>
       request<TopProductos>(`/dashboard/top-productos?periodo=${periodo}`),
   },

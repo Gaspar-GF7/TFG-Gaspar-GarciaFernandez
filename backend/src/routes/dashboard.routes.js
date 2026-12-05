@@ -75,17 +75,47 @@ function cteRango(periodo) {
 // los intervalos sin ventas (generate_series). Las etiquetas llegan armadas como texto,
 // así el front no parsea fechas. Incluye el resumen del período y la variación contra
 // el período anterior de igual duración.
+//
+// Filtro opcional ?producto=<id> (filtrado cruzado desde Top productos): suma solo las
+// líneas de detalle_venta de ese producto (cantidad × precio_unitario), no el total de
+// la venta, porque una venta puede incluir varias papas. "cantidad" pasa a ser la
+// cantidad de ventas que incluyeron ese producto, y se agregan las unidades vendidas.
 router.get('/ventas', ...todosRoles, async (req, res) => {
   const periodo = validarPeriodo(req, res);
   if (!periodo) return;
   const p = PERIODOS[periodo];
 
+  let producto = null;
+  if (req.query.producto !== undefined && req.query.producto !== '') {
+    if (!/^\d+$/.test(req.query.producto)) {
+      return res.status(400).json({ error: 'producto debe ser un id numérico' });
+    }
+    const { rows } = await pool.query(
+      `SELECT id, nombre FROM item_inventario
+       WHERE id = $1 AND lower(categoria) = 'producto terminado'`,
+      [Number(req.query.producto)]
+    ).catch(() => ({ rows: [] }));
+    if (!rows[0]) return res.status(404).json({ error: 'Producto terminado no encontrado' });
+    producto = rows[0];
+  }
+  const params = [producto ? producto.id : null];
+
   try {
+    // Una fila por venta: monto = total de la venta, o solo lo del producto si hay filtro
     const cte = `WITH ${cteRango(periodo)},
        ventas_ar AS (
-         SELECT ${FECHA_VENTA_AR}::date AS dia, v.total_monto
-         FROM venta v CROSS JOIN rango r
+         SELECT ${FECHA_VENTA_AR}::date AS dia,
+                CASE WHEN $1::int IS NULL THEN v.total_monto ELSE d.monto END AS total_monto,
+                CASE WHEN $1::int IS NULL THEN NULL ELSE d.unidades END       AS unidades
+         FROM venta v
+         CROSS JOIN rango r
+         LEFT JOIN LATERAL (
+           SELECT SUM(dv.cantidad * dv.precio_unitario) AS monto, SUM(dv.cantidad) AS unidades
+           FROM detalle_venta dv
+           WHERE dv.venta_id = v.id AND dv.item_id = $1::int
+         ) d ON true
          WHERE ${FECHA_VENTA_AR}::date >= r.desde_ant AND ${FECHA_VENTA_AR}::date < r.hasta
+           AND ($1::int IS NULL OR d.unidades IS NOT NULL)
        )`;
 
     // Un intervalo por fila: "b" = primer día, "fin" = primer día del siguiente (exclusivo)
@@ -98,7 +128,9 @@ router.get('/ventas', ...todosRoles, async (req, res) => {
        sumas AS (
          SELECT s.b, s.fin,
                 COALESCE(SUM(v.total_monto), 0)::float8 AS total,
-                COUNT(v.total_monto)::int               AS cantidad
+                COUNT(v.total_monto)::int               AS cantidad,
+                CASE WHEN $1::int IS NULL THEN NULL
+                     ELSE COALESCE(SUM(v.unidades), 0)::float8 END AS unidades
          FROM serie s
          LEFT JOIN ventas_ar v ON v.dia >= s.b AND v.dia < s.fin
          GROUP BY s.b, s.fin
@@ -106,30 +138,35 @@ router.get('/ventas', ...todosRoles, async (req, res) => {
        SELECT to_char(b, 'YYYY-MM-DD') AS clave,
               ${p.etiqueta}            AS etiqueta,
               ${p.detalle}             AS detalle,
-              total, cantidad,
+              total, cantidad, unidades,
               (${HOY_AR} >= b AND ${HOY_AR} < fin) AS en_curso
        FROM sumas
-       ORDER BY b`
+       ORDER BY b`,
+      params
     );
 
     const resumen = await pool.query(
       `${cte}
        SELECT COALESCE(SUM(v.total_monto) FILTER (WHERE v.dia >= r.desde), 0)::float8 AS total,
-              COUNT(*) FILTER (WHERE v.dia >= r.desde)::int                          AS cantidad,
+              COUNT(v.total_monto) FILTER (WHERE v.dia >= r.desde)::int              AS cantidad,
               COALESCE(SUM(v.total_monto) FILTER (WHERE v.dia < r.hasta_ant), 0)::float8 AS total_anterior,
-              COUNT(*) FILTER (WHERE v.dia < r.hasta_ant)::int                       AS cantidad_anterior,
+              COUNT(v.total_monto) FILTER (WHERE v.dia < r.hasta_ant)::int           AS cantidad_anterior,
+              CASE WHEN $1::int IS NULL THEN NULL
+                   ELSE COALESCE(SUM(v.unidades) FILTER (WHERE v.dia >= r.desde), 0)::float8 END AS unidades,
               to_char(r.desde, 'YYYY-MM-DD')         AS desde,
               to_char(r.hasta - 1, 'YYYY-MM-DD')     AS hasta,
               to_char(r.desde_ant, 'YYYY-MM-DD')     AS desde_anterior,
               to_char(r.hasta_ant - 1, 'YYYY-MM-DD') AS hasta_anterior
        FROM rango r LEFT JOIN ventas_ar v ON true
-       GROUP BY r.desde, r.hasta, r.desde_ant, r.hasta_ant`
+       GROUP BY r.desde, r.hasta, r.desde_ant, r.hasta_ant`,
+      params
     );
     const r = resumen.rows[0];
 
     res.json({
       periodo,
       titulo: p.titulo,
+      producto,   // null = todas las ventas
       serie: serie.rows,
       resumen: {
         ...r,
