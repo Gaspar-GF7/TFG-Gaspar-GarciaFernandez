@@ -11,6 +11,8 @@ import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { useSocket } from "@/hooks/useSocket";
 import { NuevaEntidadDialog } from "@/components/NuevaEntidadDialog";
+import { FiltroHistorial } from "@/components/FiltroHistorial";
+import { useFiltroHistorial } from "@/hooks/useFiltroHistorial";
 
 const formatCurrency = (n: number) =>
   new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n);
@@ -64,11 +66,20 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar, pued
   const [entidadId, setEntidadId] = useState<number | null>(null);
   const selectedId = entidadId ?? (entidades[0]?.id ?? null);
 
-  const movsFiltrados = movimientos
+  // Movimientos de la entidad elegida, del más reciente al más viejo. Varios movimientos
+  // pueden tener la misma fecha (es un día, sin hora): se desempata por id, que es el
+  // orden en que se cargaron. Así el primero es siempre el último movimiento real.
+  const movsEntidad = movimientos
     .filter((m) => m.entidad_id === selectedId)
-    .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+    .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime() || b.id - a.id);
 
-  const saldoActual = movsFiltrados[0]?.saldo_actual ?? 0;
+  // El saldo es el actual de la cuenta: no depende de los filtros de la tabla
+  const saldoActual = movsEntidad[0]?.saldo_actual ?? 0;
+
+  // Filtro de la tabla: "Ver últimos N" + Desde/Hasta (mismo componente que Reportes)
+  const filtro = useFiltroHistorial();
+  const movsEnFiltro = movsEntidad.filter((m) => filtro.enRango(m.fecha));
+  const movsFiltrados = movsEnFiltro.slice(0, filtro.limite);
 
   // ── Formulario modal ───────────────────────────────────────────────────────
   const [modalOpen, setModalOpen] = useState(false);
@@ -214,6 +225,14 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar, pued
       </div>
 
       <div className="rounded-xl border bg-card overflow-hidden">
+        <FiltroHistorial
+          filtro={filtro}
+          id={`cuentas-${tipo}`}
+          unidad={{ singular: "movimiento", plural: "movimientos" }}
+          mostrados={movsFiltrados.length}
+          total={movsEnFiltro.length}
+          className="border-b px-5 py-3"
+        />
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
@@ -235,7 +254,9 @@ function CuentaTab({ movimientos, isLoading, isError, tipo, puedeRegistrar, pued
                 ? (
                   <tr>
                     <td colSpan={5} className="px-5 py-10 text-center text-muted-foreground">
-                      Sin movimientos para {tipo === "cliente" ? "este cliente" : "este proveedor"}
+                      {movsEntidad.length > 0
+                        ? "Sin movimientos en las fechas elegidas"
+                        : `Sin movimientos para ${tipo === "cliente" ? "este cliente" : "este proveedor"}`}
                     </td>
                   </tr>
                 )

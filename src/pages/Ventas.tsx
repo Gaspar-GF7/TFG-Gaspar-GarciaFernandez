@@ -4,8 +4,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, X, UserPlus, AlertTriangle } from "lucide-react";
+import { ShoppingCart, XCircle, PlusCircle, Trash2, Eye, UserPlus, AlertTriangle } from "lucide-react";
 import { AppLayout } from "@/components/AppLayout";
+import { FiltroHistorial } from "@/components/FiltroHistorial";
+import { useFiltroHistorial } from "@/hooks/useFiltroHistorial";
+import { Label } from "@/components/ui/label";
 import { NuevaEntidadDialog } from "@/components/NuevaEntidadDialog";
 import { api, type Venta } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -446,16 +449,11 @@ const Ventas = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [detalleId, setDetalleId] = useState<number | null>(null);
 
+  // Filtros: Cliente (propio de esta pantalla) + "Ver últimas N" y Desde/Hasta (compartido
+  // con Reportes). Cliente y fechas los aplica el backend; el tope se aplica acá.
   const [clienteFiltro, setClienteFiltro] = useState<string>("");
-  const [desde, setDesde] = useState("");
-  const [hasta, setHasta] = useState("");
-
-  const filtrosActivos = clienteFiltro !== "" || desde !== "" || hasta !== "";
-  function limpiarFiltros() {
-    setClienteFiltro("");
-    setDesde("");
-    setHasta("");
-  }
+  const filtro = useFiltroHistorial();
+  const { desde, hasta } = filtro;
 
   useSocket({
     'venta:nueva': () => {
@@ -487,7 +485,12 @@ const Ventas = () => {
         desde: desde || undefined,
         hasta: hasta || undefined,
       }),
+    enabled: !filtro.rangoInvalido,
   });
+
+  // Ya vienen ordenadas de la más reciente a la más vieja
+  const ventasEnFiltro = filtro.rangoInvalido ? [] : ventas;
+  const ventasVisibles = ventasEnFiltro.slice(0, filtro.limite);
 
   return (
     <AppLayout>
@@ -513,11 +516,19 @@ const Ventas = () => {
         )}
 
         {/* Filtros */}
-        <div className="flex items-end gap-4 flex-wrap">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-muted-foreground">Cliente</label>
+        <FiltroHistorial
+          filtro={filtro}
+          id="ventas"
+          unidad={{ singular: "venta", plural: "ventas", femenino: true }}
+          mostrados={ventasVisibles.length}
+          total={ventasEnFiltro.length}
+          extraActivo={clienteFiltro !== ""}
+          onLimpiarExtra={() => setClienteFiltro("")}
+        >
+          <div className="space-y-1">
+            <Label className="text-xs text-muted-foreground">Cliente</Label>
             <Select value={clienteFiltro || "todos"} onValueChange={(v) => setClienteFiltro(v === "todos" ? "" : v)}>
-              <SelectTrigger className="w-52">
+              <SelectTrigger className="h-9 w-52">
                 <SelectValue placeholder="Todos los clientes" />
               </SelectTrigger>
               <SelectContent>
@@ -528,24 +539,7 @@ const Ventas = () => {
               </SelectContent>
             </Select>
           </div>
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-muted-foreground">Desde</label>
-            <Input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-40" />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-muted-foreground">Hasta</label>
-            <Input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-40" />
-          </div>
-
-          {filtrosActivos && (
-            <Button variant="ghost" onClick={limpiarFiltros} className="text-muted-foreground">
-              <X className="h-4 w-4" />
-              Limpiar filtros
-            </Button>
-          )}
-        </div>
+        </FiltroHistorial>
 
         {/* Tabla */}
         <div className="rounded-xl border bg-card overflow-hidden">
@@ -562,7 +556,7 @@ const Ventas = () => {
             <tbody>
               {isLoading
                 ? Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} />)
-                : ventas.length === 0
+                : ventasVisibles.length === 0
                   ? (
                     <tr>
                       <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
@@ -571,7 +565,7 @@ const Ventas = () => {
                       </td>
                     </tr>
                   )
-                  : ventas.map((v: Venta) => (
+                  : ventasVisibles.map((v: Venta) => (
                     <tr key={v.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                       <td className="px-6 py-4 text-muted-foreground">{fmtDate(v.fecha)}</td>
                       <td className="px-6 py-4 font-medium text-card-foreground">{v.cliente_nombre}</td>

@@ -10,9 +10,9 @@ import {
   AlertTriangle, TrendingUp, RotateCcw, Users, XCircle, Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { AppLayout } from "@/components/AppLayout";
+import { FiltroHistorial } from "@/components/FiltroHistorial";
+import { useFiltroHistorial } from "@/hooks/useFiltroHistorial";
 import { api, calcEstado, type DetalleVenta, type CuentaMovimiento, type ItemInventario } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
@@ -34,86 +34,6 @@ function fmtFechaExcel(dateStr: string | null | undefined): string {
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return "";
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-}
-
-/** Fecha (timestamp ISO) → 'YYYY-MM-DD' del día en Argentina, para comparar con los <input type="date"> */
-const diaArgentina = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
-
-const TOPE_POR_DEFECTO = 20;
-
-// ── Filtro de historial (cantidad + desde/hasta) ──────────────────────────────
-// Lo usan las pestañas Ventas y Cuentas. Cada pestaña tiene su propio estado.
-
-function useFiltroHistorial() {
-  const [cantidad, setCantidad] = useState(String(TOPE_POR_DEFECTO));
-  const [desde, setDesde] = useState("");
-  const [hasta, setHasta] = useState("");
-
-  const rangoInvalido = desde !== "" && hasta !== "" && desde > hasta;
-  // Si el campo queda vacío o con algo inválido, se usa el tope por defecto
-  const limite = Math.max(1, Math.floor(Number(cantidad)) || TOPE_POR_DEFECTO);
-
-  /** ¿La fecha (ISO) cae dentro del rango elegido? Compara días argentinos. */
-  const enRango = (iso: string) => {
-    if (rangoInvalido) return false;
-    const dia = diaArgentina(iso);
-    return (!desde || dia >= desde) && (!hasta || dia <= hasta);
-  };
-
-  return {
-    cantidad, setCantidad, desde, setDesde, hasta, setHasta,
-    rangoInvalido, limite, enRango,
-    hayRango: desde !== "" || hasta !== "",
-    modificado: desde !== "" || hasta !== "" || cantidad !== String(TOPE_POR_DEFECTO),
-    limpiar: () => { setCantidad(String(TOPE_POR_DEFECTO)); setDesde(""); setHasta(""); },
-  };
-}
-
-function FiltroHistorial({ filtro, id, unidad, mostrados, total }: {
-  filtro: ReturnType<typeof useFiltroHistorial>;
-  id: string;                               // prefijo para los id de los inputs
-  unidad: { singular: string; plural: string };
-  mostrados: number;
-  total: number;                            // total dentro del rango (antes del tope)
-}) {
-  return (
-    <div className="flex flex-wrap items-end gap-4 border-b px-4 py-3">
-      <div className="space-y-1">
-        <Label htmlFor={`${id}-cantidad`} className="text-xs text-muted-foreground">Ver últimas</Label>
-        <div className="flex items-center gap-2">
-          <Input
-            id={`${id}-cantidad`}
-            type="number"
-            min={1}
-            step={1}
-            value={filtro.cantidad}
-            onChange={(e) => filtro.setCantidad(e.target.value)}
-            className="h-9 w-20"
-          />
-          <span className="text-sm text-muted-foreground">{unidad.plural}</span>
-        </div>
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor={`${id}-desde`} className="text-xs text-muted-foreground">Desde</Label>
-        <Input id={`${id}-desde`} type="date" value={filtro.desde} max={filtro.hasta || undefined}
-          onChange={(e) => filtro.setDesde(e.target.value)} className="h-9 w-40" />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor={`${id}-hasta`} className="text-xs text-muted-foreground">Hasta</Label>
-        <Input id={`${id}-hasta`} type="date" value={filtro.hasta} min={filtro.desde || undefined}
-          onChange={(e) => filtro.setHasta(e.target.value)} className="h-9 w-40" />
-      </div>
-      {filtro.modificado && (
-        <Button variant="ghost" size="sm" onClick={filtro.limpiar}>Limpiar filtros</Button>
-      )}
-      <p className="ml-auto text-sm text-muted-foreground">
-        {filtro.rangoInvalido
-          ? <span className="text-destructive">"Desde" no puede ser posterior a "Hasta"</span>
-          : `Mostrando ${mostrados} de ${total} ${total === 1 ? unidad.singular : unidad.plural}${filtro.hayRango ? " del rango" : ""}`}
-      </p>
-    </div>
-  );
 }
 
 const MESES_CORTOS =["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -534,15 +454,9 @@ function ReportesContent() {
       <div className="space-y-8">
 
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-3xl font-display font-bold text-foreground">Reportes</h1>
-            <p className="mt-1 text-muted-foreground">Análisis financiero y operativo</p>
-          </div>
-          <Button onClick={exportarExcel} disabled={isLoading} className="shrink-0">
-            <Download className="h-4 w-4 mr-2" />
-            Exportar Excel
-          </Button>
+        <div>
+          <h1 className="text-3xl font-display font-bold text-foreground">Reportes</h1>
+          <p className="mt-1 text-muted-foreground">Análisis financiero y operativo</p>
         </div>
 
         {isError && (
@@ -626,7 +540,7 @@ function ReportesContent() {
 
           <div className="rounded-xl border bg-card p-6">
             <h3 className="font-display font-semibold text-card-foreground mb-4">
-              Concentración por cliente
+              Top 5 — Concentración por cliente
             </h3>
             {isLoading ? (
               <div className="space-y-3">
@@ -694,7 +608,7 @@ function ReportesContent() {
 
         {/* Tabs + data tables */}
         <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="flex border-b">
+          <div className="flex items-center border-b pr-3">
             {TABS.map(tab => (
               <button
                 key={tab.id}
@@ -709,14 +623,26 @@ function ReportesContent() {
                 {tab.label}
               </button>
             ))}
+            {/* Exporta la pestaña elegida, con los filtros aplicados: por eso va en esta barra */}
+            <Button
+              onClick={exportarExcel}
+              disabled={isLoading}
+              size="sm"
+              className="ml-auto shrink-0"
+              title="Exporta lo que se ve en la pestaña seleccionada"
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Exportar Excel
+            </Button>
           </div>
           {activeTab === "ventas" && (
             <FiltroHistorial
               filtro={filtroVentas}
               id="ventas"
-              unidad={{ singular: "venta", plural: "ventas" }}
+              unidad={{ singular: "venta", plural: "ventas", femenino: true }}
               mostrados={ventasVisibles.size}
               total={ventasRango.length}
+              className="border-b px-4 py-3"
             />
           )}
           {activeTab === "cuentas" && (
@@ -726,6 +652,7 @@ function ReportesContent() {
               unidad={{ singular: "movimiento", plural: "movimientos" }}
               mostrados={movimientosCuentasVisibles.length}
               total={movimientosCuentasRango.length}
+              className="border-b px-4 py-3"
             />
           )}
           <div className="overflow-x-auto">

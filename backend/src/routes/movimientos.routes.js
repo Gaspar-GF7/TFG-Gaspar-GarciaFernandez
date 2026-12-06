@@ -22,13 +22,21 @@ router.get('/', ...todosRoles, async (req, res) => {
     params.push(tipo);
     conditions.push(`ms.tipo = $${params.length}`);
   }
+  // desde/hasta son días argentinos (AAAA-MM-DD), ambos inclusive. ms.fecha guarda hora UTC:
+  // antes se comparaba "ms.fecha <= hasta" (medianoche UTC) y quedaba afuera todo el día "hasta".
+  for (const [nombre, valor] of [['desde', desde], ['hasta', hasta]]) {
+    if (valor && !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+      return res.status(400).json({ error: `${nombre} debe tener formato AAAA-MM-DD` });
+    }
+  }
+  const DIA_AR = `((ms.fecha AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')::date`;
   if (desde) {
     params.push(desde);
-    conditions.push(`ms.fecha >= $${params.length}`);
+    conditions.push(`${DIA_AR} >= $${params.length}::date`);
   }
   if (hasta) {
     params.push(hasta);
-    conditions.push(`ms.fecha <= $${params.length}`);
+    conditions.push(`${DIA_AR} <= $${params.length}::date`);
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
