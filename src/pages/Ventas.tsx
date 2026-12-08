@@ -116,8 +116,8 @@ function advertenciaPrecio(precioTexto: string, precioLista: number | null | und
 function RegistrarVentaDialog({ open, onOpenChange, clientes, items }: RegistrarVentaDialogProps) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  // El backend (POST /clientes) solo permite el alta al rol administrador.
-  const puedeCrearCliente = user?.rol === "administrador";
+  // El backend (POST /clientes) permite el alta a administrador y operador.
+  const puedeCrearCliente = user?.rol === "administrador" || user?.rol === "operador";
   const [nuevoClienteOpen, setNuevoClienteOpen] = useState(false);
 
   const form = useForm<VentaFormValues>({

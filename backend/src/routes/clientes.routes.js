@@ -5,6 +5,8 @@ const roles  = require('../middleware/roles');
 
 const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 const soloAdmin  = [auth, roles('administrador')];
+// El operador puede dar de alta clientes (al registrar una venta), pero no editarlos ni borrarlos.
+const altaCliente = [auth, roles('administrador', 'operador')];
 
 // GET /api/clientes
 router.get('/', ...todosRoles, async (req, res) => {
@@ -40,8 +42,8 @@ router.get('/:id', ...todosRoles, async (req, res) => {
   }
 });
 
-// POST /api/clientes  (admin)
-router.post('/', ...soloAdmin, async (req, res) => {
+// POST /api/clientes  (admin y operador)
+router.post('/', ...altaCliente, async (req, res) => {
   const { nombre, email, telefono, direccion } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es requerido' });
   try {
