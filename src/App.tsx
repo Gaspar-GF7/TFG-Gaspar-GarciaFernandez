@@ -10,6 +10,7 @@ import Stock    from "./pages/Stock";
 import Ventas   from "./pages/Ventas";
 import Cuentas  from "./pages/Cuentas";
 import Reportes from "./pages/Reportes";
+import Usuarios from "./pages/Usuarios";
 import Login    from "./pages/Login";
 import NotFound from "./pages/NotFound";
 
@@ -29,6 +30,7 @@ const App = () => (
             <Route path="/ventas"   element={<ProtectedRoute><Ventas /></ProtectedRoute>} />
             <Route path="/cuentas"  element={<ProtectedRoute><Cuentas /></ProtectedRoute>} />
             <Route path="/reportes" element={<ProtectedRoute><Reportes /></ProtectedRoute>} />
+            <Route path="/usuarios" element={<ProtectedRoute><Usuarios /></ProtectedRoute>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </AuthProvider>

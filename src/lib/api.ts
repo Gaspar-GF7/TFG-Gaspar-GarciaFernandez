@@ -40,6 +40,11 @@ export interface User {
   rol: 'administrador' | 'operador' | 'administracion';
 }
 
+/** Usuario tal como lo lista la sección Usuarios (incluye si está activo) */
+export interface Usuario extends User {
+  activo: boolean;
+}
+
 export interface LoginResponse {
   token: string;
   user: User;
@@ -406,5 +411,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  },
+
+  // ABM de usuarios (solo administrador). La baja es lógica: se desactiva, no se borra.
+  usuarios: {
+    getAll: () => request<Usuario[]>('/usuarios'),
+    create: (body: { nombre: string; email: string; password: string; rol: User['rol'] }) =>
+      request<Usuario>('/usuarios', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: number, body: { nombre: string; email: string; rol: User['rol'] }) =>
+      request<Usuario>(`/usuarios/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    setActivo: (id: number, activo: boolean) =>
+      request<Usuario>(`/usuarios/${id}/activo`, { method: 'PATCH', body: JSON.stringify({ activo }) }),
   },
 };

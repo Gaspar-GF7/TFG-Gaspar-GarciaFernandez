@@ -1,4 +1,4 @@
-import { BarChart3, Package, ShoppingCart, FileText, Users, TrendingUp, LogOut } from "lucide-react";
+import { BarChart3, Package, ShoppingCart, FileText, Users, UserCog, TrendingUp, LogOut } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -13,6 +13,7 @@ const navItems: { icon: typeof BarChart3; label: string; path: string; roles: Ro
   { icon: ShoppingCart, label: "Ventas",    path: "/ventas",   roles: ["administrador", "operador", "administracion"] },
   { icon: Users,        label: "Cuentas",   path: "/cuentas",  roles: ["administrador", "administracion"] },
   { icon: FileText,     label: "Reportes",  path: "/reportes", roles: ["administrador"] },
+  { icon: UserCog,      label: "Usuarios",  path: "/usuarios", roles: ["administrador"] },
 ];
 
 export const AppSidebar = () => {

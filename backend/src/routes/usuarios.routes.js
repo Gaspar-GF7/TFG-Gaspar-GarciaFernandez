@@ -78,6 +78,10 @@ router.put('/:id', ...soloAdmin, async (req, res) => {
   if (!ROLES_VALIDOS.includes(rol)) {
     return res.status(400).json({ error: 'rol debe ser administrador, operador o administracion' });
   }
+  // Impedir que el admin se cambie su propio rol (podría quedarse sin acceso o dejar el sistema sin administrador)
+  if (Number(req.params.id) === req.user.id && rol !== req.user.rol) {
+    return res.status(400).json({ error: 'No podés cambiar tu propio rol' });
+  }
   try {
     const { rows } = await pool.query(
       `UPDATE usuario SET nombre=$1, email=$2, rol=$3
