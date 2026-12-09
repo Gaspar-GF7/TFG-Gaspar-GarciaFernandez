@@ -338,14 +338,28 @@ function ReportesContent() {
     ? Math.round((clientesConSaldo.slice(0, 3).reduce((s, c) => s + c.saldo, 0) / totalSaldo) * 100)
     : 0;
 
+  // Rotación de stock (últimos 30 días) = unidades salidas ÷ stock promedio del período.
+  // Solo productos terminados: todos se miden en unidades (no se mezclan kg, litros y packs).
+  // Stock promedio = (stock inicial + stock final) / 2, donde el inicial se reconstruye
+  // desde el actual deshaciendo los movimientos del período: inicial = final − entradas + salidas.
   const hace30 = new Date(hoy); hace30.setDate(hoy.getDate() - 30);
-  const salidasRecientes = movimientos
-    .filter(m => m.tipo === "salida" && new Date(m.fecha) >= hace30)
-    .reduce((s, m) => s + Number(m.cantidad), 0);
-  const stockPromedio = inventario.length > 0
-    ? inventario.reduce((s, i) => s + Number(i.stock_actual), 0) / inventario.length
-    : 1;
-  const rotacion = stockPromedio > 0 ? (salidasRecientes / stockPromedio).toFixed(2) : "—";
+  const idsTerminados = new Set(
+    inventario.filter(i => i.categoria?.toLowerCase() === "producto terminado").map(i => i.id)
+  );
+  const movsPeriodo = movimientos.filter(m => idsTerminados.has(m.item_id) && new Date(m.fecha) >= hace30);
+  const sumar = (tipo: "entrada" | "salida") =>
+    movsPeriodo.filter(m => m.tipo === tipo).reduce((s, m) => s + Number(m.cantidad), 0);
+  const salidasPeriodo  = sumar("salida");
+  const entradasPeriodo = sumar("entrada");
+  const stockFinal = inventario
+    .filter(i => idsTerminados.has(i.id))
+    .reduce((s, i) => s + Number(i.stock_actual), 0);
+  const stockInicial  = stockFinal - entradasPeriodo + salidasPeriodo;
+  const stockPromedio = (stockInicial + stockFinal) / 2;
+  const rotacionNum   = stockPromedio > 0 ? salidasPeriodo / stockPromedio : null;
+  const rotacion      = rotacionNum !== null ? rotacionNum.toFixed(2) : "—";
+  // Cobertura: con el ritmo de salida de este período, cuántos días dura el stock promedio
+  const diasCobertura = rotacionNum ? Math.round(30 / rotacionNum) : null;
 
   // El backend agrupa por mes en hora argentina y devuelve 'YYYY-MM' como texto:
   // la etiqueta se arma con ese string, sin new Date() (que lo tomaría como UTC y
@@ -496,8 +510,9 @@ function ReportesContent() {
               />
               <MetricCard
                 title="Rotación de stock"
-                value={`${rotacion}x`}
-                sub="últimos 30 días"
+                value={rotacionNum !== null ? `${rotacion}x` : rotacion}
+                sub="productos terminados · últimos 30 días"
+                sub2={diasCobertura !== null ? `≈ ${diasCobertura} días de cobertura` : undefined}
                 icon={RotateCcw}
                 variant="default"
               />
