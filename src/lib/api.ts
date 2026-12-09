@@ -278,6 +278,12 @@ export const api = {
       const q = qs.toString();
       return request<ItemInventario[]>(`/inventario${q ? `?${q}` : ''}`);
     },
+    /** Cambia solo el stock mínimo (punto de reorden) de un ítem */
+    actualizarMinimo: (id: number, punto_reorden: number) =>
+      request<ItemInventario>(`/inventario/${id}/punto-reorden`, {
+        method: 'PATCH',
+        body: JSON.stringify({ punto_reorden }),
+      }),
   },
 
   movimientos: {

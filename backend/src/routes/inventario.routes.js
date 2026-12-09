@@ -2,9 +2,12 @@ const router = require('express').Router();
 const pool   = require('../config/db');
 const auth   = require('../middleware/auth');
 const roles  = require('../middleware/roles');
+const { getIo } = require('../socket');
 
 const todosRoles = [auth, roles('administrador', 'operador', 'administracion')];
 const soloAdmin  = [auth, roles('administrador')];
+// El stock mínimo lo pueden ajustar quienes gestionan el stock.
+const ajusteMinimo = [auth, roles('administrador', 'operador')];
 
 const esProductoTerminado = (categoria) => categoria?.toLowerCase() === 'producto terminado';
 
@@ -125,6 +128,36 @@ router.put('/:id', ...soloAdmin, async (req, res) => {
        punto_reorden ?? 0, precio_lista ?? null, precio_lista !== undefined, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Item no encontrado' });
+    res.json(rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error del servidor' });
+  }
+});
+
+// PATCH /api/inventario/:id/punto-reorden  (admin y operador)
+// Cambia solo el stock mínimo (punto de reorden); no toca ningún otro dato del ítem.
+router.patch('/:id/punto-reorden', ...ajusteMinimo, async (req, res) => {
+  const { punto_reorden } = req.body;
+  const valor = Number(punto_reorden);
+  if (punto_reorden == null || punto_reorden === '' || !Number.isFinite(valor) || valor < 0) {
+    return res.status(400).json({ error: 'punto_reorden debe ser un número mayor o igual a 0' });
+  }
+  try {
+    const { rows: actual } = await pool.query(
+      'SELECT categoria FROM item_inventario WHERE id = $1',
+      [req.params.id]
+    );
+    if (!actual[0]) return res.status(404).json({ error: 'Item no encontrado' });
+    const errorEnteros = validarEnterosProducto(actual[0].categoria, { punto_reorden: valor });
+    if (errorEnteros) return res.status(400).json({ error: errorEnteros });
+
+    const { rows } = await pool.query(
+      'UPDATE item_inventario SET punto_reorden = $1 WHERE id = $2 RETURNING *',
+      [valor, req.params.id]
+    );
+    // Las pantallas abiertas (Stock, Dashboard) refrescan el inventario con este evento
+    getIo()?.emit('stock:actualizado', { item_id: rows[0].id, stock_actual: Number(rows[0].stock_actual) });
     res.json(rows[0]);
   } catch (err) {
     console.error(err);

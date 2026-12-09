@@ -1,4 +1,4 @@
-import { Package, AlertTriangle, AlertCircle, Search, XCircle, PlusCircle } from "lucide-react";
+import { Package, AlertTriangle, AlertCircle, Search, XCircle, PlusCircle, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -295,6 +295,100 @@ function RegistrarMovimientoDialog({ open, onOpenChange, items }: RegistrarMovim
   );
 }
 
+// ── Editar stock mínimo ───────────────────────────────────────────────────────
+
+interface ItemMinimo {
+  id: number;
+  producto: string;
+  minimo: number;
+  unidad: string;
+  entero: boolean;
+}
+
+interface EditarMinimoDialogProps {
+  item: ItemMinimo | null;          // null = diálogo cerrado
+  onClose: () => void;
+}
+
+function EditarMinimoDialog({ item: itemAbierto, onClose }: EditarMinimoDialogProps) {
+  const queryClient = useQueryClient();
+  const [valor, setValor] = useState("");
+  const [errorCampo, setErrorCampo] = useState<string | null>(null);
+  // Se recuerda el último ítem para que el texto no se vacíe durante la animación de cierre
+  const [item, setItem] = useState<ItemMinimo | null>(null);
+
+  // Cada vez que se abre para un ítem, el campo arranca con su mínimo actual
+  useEffect(() => {
+    if (itemAbierto) {
+      setItem(itemAbierto);
+      setValor(String(itemAbierto.minimo));
+      setErrorCampo(null);
+    }
+  }, [itemAbierto]);
+
+  const mutation = useMutation({
+    mutationFn: (nuevo: number) => api.inventario.actualizarMinimo(item!.id, nuevo),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inventario"] });
+      toast.success(`Stock mínimo de ${item!.producto} actualizado`);
+      onClose();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar el stock mínimo");
+    },
+  });
+
+  function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!item) return;
+    const numero = Number(valor);
+    if (valor.trim() === "" || !Number.isFinite(numero)) return setErrorCampo("Ingresá un número válido");
+    if (numero < 0) return setErrorCampo("El mínimo no puede ser negativo");
+    if (item.entero && !Number.isInteger(numero)) return setErrorCampo("Producto terminado: solo unidades enteras");
+    mutation.mutate(numero);
+  }
+
+  return (
+    <Dialog open={itemAbierto !== null} onOpenChange={(next) => !next && !mutation.isPending && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Editar stock mínimo</DialogTitle>
+          <DialogDescription>
+            {item?.producto}. Por debajo de este valor el ítem aparece en las alertas de stock.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={guardar} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="stock-minimo">Stock mínimo {item?.unidad && `(${item.unidad})`}</Label>
+            <Input
+              id="stock-minimo"
+              type="number"
+              min="0"
+              step={item?.entero ? "1" : "0.01"}
+              inputMode={item?.entero ? "numeric" : "decimal"}
+              value={valor}
+              autoFocus
+              onChange={(e) => { setValor(e.target.value); setErrorCampo(null); }}
+              onKeyDown={(e) => {
+                if (item?.entero && [",", ".", "e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+              }}
+            />
+            {errorCampo && <p className="text-sm font-medium text-destructive">{errorCampo}</p>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={mutation.isPending}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={mutation.isPending}>
+              {mutation.isPending ? "Guardando..." : "Guardar"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ── Guard ─────────────────────────────────────────────────────────────────────
 
 const ROLES_PERMITIDOS = ["administrador", "operador"];
@@ -320,6 +414,7 @@ function StockContent() {
   const [search, setSearch] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editandoMinimo, setEditandoMinimo] = useState<ItemMinimo | null>(null);
 
   const filtroInicial = searchParams.get("filtro") as Filtro | null;
   const [filter, setFilter] = useState<Filtro>(
@@ -455,7 +550,25 @@ function StockContent() {
                           {item.stock.toLocaleString("es-AR")} {item.unidad}
                         </td>
                         <td className="px-6 py-4 text-right font-mono text-muted-foreground">
-                          {item.minimo.toLocaleString("es-AR")}
+                          <div className="inline-flex items-center gap-1">
+                            {item.minimo.toLocaleString("es-AR")}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-muted-foreground hover:text-primary"
+                              aria-label={`Editar stock mínimo de ${item.producto}`}
+                              title="Editar stock mínimo"
+                              onClick={() => setEditandoMinimo({
+                                id: item.id,
+                                producto: item.producto,
+                                minimo: item.minimo,
+                                unidad: item.unidad,
+                                entero: esProductoTerminado(item.categoria),
+                              })}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </td>
                         <td className="px-6 py-4 text-center">
                           <span className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold", estadoBadge[item.estado])}>
@@ -488,6 +601,8 @@ function StockContent() {
         onOpenChange={setDialogOpen}
         items={items.map((i) => ({ id: i.id, producto: i.producto, entero: esProductoTerminado(i.categoria) }))}
       />
+
+      <EditarMinimoDialog item={editandoMinimo} onClose={() => setEditandoMinimo(null)} />
     </AppLayout>
   );
 }
